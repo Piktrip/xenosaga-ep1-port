@@ -38,7 +38,14 @@ extern IdLightSet GameIdLight[];
 
 extern void UnduParamInit(void *param);
 extern void *xglStudioGetLight2(void);
+#ifdef XENO_PC
+/* The definition returns a float: on i386 it comes back on the x87 stack,
+ * and a call through a void declaration never pops it. Eight such calls
+ * fill the stack and every later x87 result (libm tanf, ...) is NaN. */
+extern float UnduCheck(void *position, void *exclude, void *param);
+#else
 extern void UnduCheck(void *position, void *exclude, void *param);
+#endif
 extern float I2F(int value);
 
 extern void xglVectorInter(IdLightQuadword *destination, IdLightQuadword *start,
@@ -82,7 +89,15 @@ void GameIdLightSet(IdLightActor *actor, IdLightQuery *query) {
     if (actor->blendSteps == 0) {
         if (id != 0) {
             actor->flags |= ID_LIGHT_FLAG_CHANGED;
+#ifdef XENO_PC
+            /* lights[id] runs past GameBgDrawType2Param: on the PS2 it is
+             * GameIdLight[id - 1], linked right after it (0x3683C0 + 0x7F0 +
+             * 0xF0 = 0x368CA0). Elsewhere it was garbage: black characters
+             * in the field's shaded light zones. */
+            actor->light = GameIdLight[id - 1];
+#else
             actor->light = GameBgDrawType2Param.lights[id];
+#endif
         }
     } else {
         actor->flags |= ID_LIGHT_FLAG_CHANGED;

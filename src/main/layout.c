@@ -11,7 +11,15 @@
 #define LAYOUT_UNIT_PEER_ROTATION_OFFSET 32
 #define LAYOUT_CHR_PEER_ROTATION_OFFSET 80
 
+#ifdef XENO_PC
+/* Layout.set reads the manager object's +4 word as the locator group. On the
+ * PS2 that word is layoutManagerId, which the linker places right after
+ * defaultLayout (0x4DC6B0 / 0x4DC6B4); the PC compiler does not keep them
+ * adjacent, so the id is also stored in the object's own second word. */
+static int defaultLayout[2];
+#else
 static int defaultLayout;
+#endif
 
 int layoutManagerId;
 
@@ -174,9 +182,18 @@ void Java_xeno_util_Layout_set__Ljava_lang_Object_I(JThread *thread,
 void Java_xeno_util_Layout_getManager__I(JThread *thread, int *id,
                                          void **result)
 {
+#ifdef XENO_PC
+    int *manager = defaultLayout;
+
+    manager[0] = (int)classJava_xeno_util_Layout->classPointer;
+    layoutManagerId = *id;
+    manager[1] = *id;
+    *result = manager;
+#else
     int *manager = &defaultLayout;
 
     *manager = (int)classJava_xeno_util_Layout->classPointer;
     layoutManagerId = *id;
     *result = manager;
+#endif
 }

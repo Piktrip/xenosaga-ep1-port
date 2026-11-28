@@ -47,6 +47,36 @@ typedef struct RssdIopStreamWork {
 extern void SsdSetVagStreamDataStereo(void *, int);
 
 void SsdEEVagStreamCallbackStereo(void *argument);
+
+#ifdef XENO_PC
+/* XENO_PC_AUDIO_STATS: report half-buffers the EE did not fill in time
+ * (the driver plays silence for them, a gap with a click at each end). */
+int pc_audio_stats_on(void);
+unsigned int pc_audio_now_ms(void);
+static int pc_empty_halves[4];
+
+static void pc_stream_fed(int channel, const void *data, int active)
+{
+    static int seen;
+
+    if (!pc_audio_stats_on())
+        return;
+    if (data && !(seen & (1 << channel))) {
+        seen |= 1 << channel;
+        printf("stream: channel %d first data at %u ms\n", channel, pc_audio_now_ms());
+    }
+    if (!data) {
+        if (active)
+            pc_empty_halves[channel]++;
+        else
+            pc_empty_halves[channel] = 0;
+    } else if (pc_empty_halves[channel]) {
+        printf("stream: channel %d starved for %d half-buffers, data again at %u ms\n", channel,
+               pc_empty_halves[channel], pc_audio_now_ms());
+        pc_empty_halves[channel] = 0;
+    }
+}
+#endif
 void SsdEEVagStreamCallbackMono(void *argument);
 void SsdEEPcmStreamCallback(void *argument);
 
@@ -321,6 +351,9 @@ void SsdEEVagStreamCallbackStereo(void *argument)
     int size;
     unsigned char drain_count;
     void *data = OutRingBuffer(work->vag[0].ring, &size);
+#ifdef XENO_PC
+    pc_stream_fed(0, data, work->vag[0].active);
+#endif
     SsdSetVagStreamDataStereo(data, size);
     drain_count = work->vag[0].drain_count;
     if (!data && drain_count) {
@@ -427,6 +460,9 @@ void SsdEEVagStreamCallbackMono(void *argument)
     for (; i < work->channel_count; i++) {
         unsigned char drain_count;
         void *data = OutRingBuffer(channel->ring, &size);
+#ifdef XENO_PC
+        pc_stream_fed(i, data, channel->active);
+#endif
         SsdSetVagStreamDataMono(i, data, size);
         drain_count = channel->drain_count;
         if (!data && drain_count) {

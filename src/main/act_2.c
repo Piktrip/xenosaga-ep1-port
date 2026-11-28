@@ -809,7 +809,11 @@ static void ACT_modelDrawSub(Actor *actor)
     flagsNow = actor->flags;
     parent = actor->parent;
     if ((flagsNow & ACTOR_FLAG_TRANSLUCENT) == 0) {
+#ifdef XENO_PC
+        if (PC_IS_CODE_ADDRESS(drawHook)) {
+#else
         if (((unsigned int)drawHook - 0x1f0000 < 0x1e10000) && (((unsigned int)drawHook & 3) == 0)) {
+#endif
             drawHook(actor);
             flagsNow = actor->flags;
         } else if (parent != 0) {
@@ -823,7 +827,11 @@ static void ACT_modelDrawSub(Actor *actor)
             if ((parentFlags & ACTOR_FLAG_TRANSLUCENT) != 0) {
                 ACT_setDrawEnv(parent);
             } else {
+#ifdef XENO_PC
+                if (PC_IS_CODE_ADDRESS(drawHook)) {
+#else
                 if (((unsigned int)drawHook - 0x1f0000 < 0x1e10000) && (((unsigned int)drawHook & 3) == 0)) {
+#endif
                     drawHook(parent);
                 }
             }

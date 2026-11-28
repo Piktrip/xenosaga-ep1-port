@@ -1,0 +1,212 @@
+# Event Theatre scene names. Edit the text after the |, keep the key before it.
+# Copy this file to mods/Replacements/theatre/names.txt to use it.
+mv:PROLOGUE|Prologue
+mv:10OP|Beginning of a Saga
+mv:1001_1|The Start-up Test
+ev1010|The Start-up Test 2
+ev1020|Shion's Confidence
+ev1030|Still Looking Good
+ev1031|KOS-MOS' Abnormal Reaction
+mv:1003B2|Dangerous Research
+ev1040|The Woglinde's Gating Out
+mv:1004_1|The Woglinde's Gating Out 2
+mv:1005|The Woglinde's Gating Out 3
+mv:1006|Mission Almost Accomplished
+ev1070|Lingering Fears
+ev1074|Good Luck, Shion!
+ev1071|Good Luck, Allen!
+ev1080|Memories and Visions
+mv:1008_2|Memories and Visions 2
+mv:1010_1|Memories and Visions 3
+ev1100|Memories and Visions 4
+ev1110|Lost in Thought
+mv:1011_2|Lost in Thought 2
+ev1120|Lost in Thought 3
+ev1130|Realian Maintenance
+ev1140|Realian Maintenance 2
+ev1141|Lieutenant Virgil's Past
+ev1150|Chief Uzuki's Report
+mv:1017|Two Commanders
+ev1180|A Complicated Sibling Relationship
+ev1190|Night Shift
+mv:1019_1|Night Shift 2
+mv:1020_1|Night Shift 3
+ev1200|Night Shift 4
+ev1210|A Warning From KOS-MOS?
+mv:1022|Emergency Aboard the Woglinde
+mv:1032|KOS-MOS' Autonomous Activation
+mv:1033|Virgil's A.W.G.S. Squad
+mv:1028|The Beginning of the Woglinde's End
+ev1310|Cherenkov's Suicide Mission
+mv:1035|Virgil the Conductor
+mv:1038B|KOS-MOS' Unconventional Strategy
+mv:1039|Lieutenant Virgil's Death
+mv:1039B|The Zohar Taken by the Gnosis
+mv:1040|Destruction of the Woglinde
+ev1410|Here Come the Space Recyclers
+mv:1041_1|Here Come the Space Recyclers 2
+ev1420|Acting On Her Own
+ev1430|Acting On Her Own 2
+mv:1043_1|Acting On Her Own 3
+ev1440|A Stubborn KOS-MOS
+mv:1044B|chaos' Special Skill
+ev1900|chaos' Special Skill 2
+ev1901|chaos' Special Skill 3
+mv:10B01_1|The Compass of Order
+ev1902|The Compass of Order 2
+ev1990|The Compass of Order 3
+mv:2000_1|One And A Half Billion Victims
+ev2000|One And A Half Billion Victims 2
+mv:2001A_1|Mission Briefing
+ev2010|Mission Briefing 2
+ev2011|The Imprisoned Girl
+ev2020|Invisible Intruder
+mv:2002B_1|The Madman's Wife
+ev2021|The Madman's Wife 2
+ev2040|Rescued By A Cyborg (Part 1)
+ev2041|Rescued By A Cyborg (Part 2)
+mv:2004C_1|Rescued By A Cyborg (Part 3)
+ev2042|Rescued By A Cyborg (Part 3) 2
+ev2043|Like A Puppy's Name
+mv:2004D_2|Like A Puppy's Name 2
+ev2050|Pursuit of the Fugitives
+ev2060|MOMO's Hilbert Effect
+mv:2006_1|MOMO's Hilbert Effect 2
+mv:2007|Encounter with Margulis
+mv:2007B|Escape from Pleroma
+mv:2007C_1|Hidden in the Shadows
+ev2072|Hidden in the Shadows 2
+mv:2007C_2|Hidden in the Shadows 3
+ev2080|Delicious Dinner
+ev2090|Delicious Dinner 2
+ev2110|Order and Chaos
+ev2120|The KOS-MOS Incident
+mv:2012B|The KOS-MOS Incident 2
+ev2130|Cherenkov's Bad Habit
+ev2131|Cherenkov's Bad Habit 2
+mv:2010|Destination: Second Miltia
+ev2101|The Mysterious Y Data
+ev2140|Electrical Problems
+ev2141|Electrical Problems 2
+mv:2015|Excess Cargo
+ev2160|MOMO's Piloting Skills
+mv:2017|Argument with the Director
+mv:2018|Battle in Hyperspace
+ev2290|Damage Assessment
+ev2300|A Strange Coincidence?
+mv:2031_1|Literate Little Master
+ev2310|Literate Little Master 2
+mv:2031_2|Literate Little Master 3
+mv:2032|Albedo Enters The Stage
+mv:2033A|Investigation of the Woglinde
+mv:2033B|Investigation of the Woglinde 2
+mv:2034|Durandal vs. U-TIC Mothership
+ev2370|Entering the U-TIC Mothership
+ev2380|Little Gunslinger
+ev2390|Arrival at Dock Colony
+ev2400|Arrival at Dock Colony 2
+ev2401|Arrival at Dock Colony 3
+ev2402|Arrival at Dock Colony 4
+ev2403|The Commander's Rampage
+ev2404|The Commander's Rampage 2
+ev2410|Embarrassed Cyborg
+ev2420|Embarrassed Cyborg 2
+ev2430|Touched by a Gnosis
+mv:2044A|Touched by a Gnosis 2
+ev2450|No Escape from the Gnosis
+mv:2046|No Escape from the Gnosis 2
+ev2470|Inside the Cathedral Ship
+mv:2048|Inside the Cathedral Ship 2
+ev2490|Ariadne's Remains
+ev2500|Ariadne's Remains 2
+mv:2051|Personality Reconditioning
+ev2520|Close to the Center
+mv:2053|Cherenkov's Mission
+ev2540|The Commander's Transformation
+mv:2055|The Commander's Transformation 2
+mv:2056A|The Beach of Nothingness
+ev2561|The Beach of Nothingness 2
+mv:2057|The Beach of Nothingness 3
+mv:2058A|X-BUSTER!!!
+ev2611|Something Impossible
+ev2630|Cherenkov's Signal Disappeared
+mv:2064_1|Meeting the Little Master
+ev2640|Meeting the Little Master 2
+mv:2064_2|Meeting the Little Master 3
+mv:3000|The Durandal's Secrets
+ev3020|Not A Lunatic
+mv:3003A|Docking at the Kukai Foundation
+ev3033|Docking at the Kukai Foundation 2
+mv:3003E|Docking at the Kukai Foundation 3
+ev3040|A Present From Gaignun
+ev3050|Thinking Too Much
+ev3060|Afraid of Thunder
+ev3061|Afraid of Thunder 2
+ev3062|Afraid of Thunder 3
+mv:3007|Gaignun and Helmer
+mv:3008A|Plan 401
+mv:3008B|Plan 401 2
+ev3090|The Siege of Kukai Foundation
+ev3091|The Siege of Kukai Foundation 2
+mv:3009D|The Siege of Kukai Foundation 3
+mv:3010|Political Intrigues
+mv:3011|Political Intrigues 2
+ev3130|Undercover Agent
+ev3140|Undercover Agent 2
+mv:3014_1|Undercover Agent 3
+mv:3015|Lapis Roman's Briefing
+ev3160|Diving into KOS-MOS' Encephalon
+mv:3016_1|Diving into KOS-MOS' Encephalon 2
+mv:3017_1|The Mysterious Girl, Nephilim
+ev3170|The Mysterious Girl, Nephilim 2
+ev3190|The Mysterious Girl, Nephilim 3
+ev3180|U.R.T.V. Deployment
+mv:3020|Infected by U-DO
+mv:3021_1|Joy And Sorrow
+ev3210|Joy And Sorrow 2
+mv:3022|Joachim Mizrahi's Sermon
+ev3230|Reunion in the Encephalon
+ev3240|Reunion in the Encephalon 2
+ev3250|The Church's Caretaker
+mv:3026A|Shion and Jr.'s Nightmare
+mv:3027_1|Ye Shall Be As Gods
+ev3270|Ye Shall Be As Gods 2
+mv:3028B|Ye Shall Be As Gods 3
+ev3290|Conclusive Evidence
+ev3300|Painful Thoughts
+ev3310|Painful Thoughts 2
+ev3311|Painful Thoughts 3
+ev3320|Song of Destruction
+mv:3035|Song of Destruction 2
+mv:3036I|Helping with the Evacuation
+mv:3037|Helping with the Evacuation 2
+ev3380|MOMO is Missing!
+mv:3039A|MOMO is Missing! 2
+ev3391|MOMO is Missing! 3
+mv:3039B_1|MOMO is Missing! 4
+mv:3040|Surrounded Once More
+ev3410|Surrounded Once More 2
+mv:3039C|Albedo's Decapitation Scene
+mv:3042|Attack of the Rhine Maiden
+mv:3045|Intrusion into MOMO's Mind
+mv:3046A|A Hardened Soldier
+mv:3046B|Approaching the Song of Nephilim
+ev3470|MOMO'S Lost Conciousness
+mv:3047B|The Truth Hidden Within MOMO
+mv:3047C|The Truth Hidden Within MOMO 2
+mv:3047D|The Truth Hidden Within MOMO 3
+mv:3048|Rubedo's True Power
+ev3503|The Blue Testament
+mv:3050C1_9|The Blue Testament 2
+mv:3050C2|Immortal Enemy
+ev3510|MOMO's Return
+mv:3052|The Song of Nephilim's Purpose
+mv:3054B2|Heading for Proto Merkabah
+mv:3055_1|Mizrahi's Abomination
+ev3550|Mizrahi's Abomination 2
+mv:3056A|The Will To Power
+mv:3056B|Before the Final Battle
+mv:3056C|Ending Part 1: Leaving KOS-MOS Behind
+mv:3058A|Ending Part 2: Escape
+mv:3058B|Ending Part 3: Atmospheric Entry
+mv:3058D|Ending Part 4: Credits

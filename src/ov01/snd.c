@@ -322,6 +322,15 @@ extern unsigned char *dataWpnGet(int index);
 extern char *sefGetEffectName(int effectNo);
 extern char *strlwr(char *s);
 extern char *sndUnitSeBaseName[];
+#ifdef XENO_PC
+/* sndUnitSeBaseName is a one-entry table indexed by character id: on the PS2
+ * the index runs on into plChaBaseSeName, plAgwsBaseSeName and enemyBaseSeName,
+ * which follow it in .data. The PC build does not keep that layout. */
+static const char *sndUnitSeBaseNamePc(int charaId);
+#define sndUnitSeBaseName_AT(id) ((char *)sndUnitSeBaseNamePc(id))
+#else
+#define sndUnitSeBaseName_AT(id) (sndUnitSeBaseName[id])
+#endif
 /* Defined below with the name tables (keeps the data order). */
 static const char *plChaMidSeName[24];
 static const char *plAgwsMidSeName[3];
@@ -351,14 +360,14 @@ char *dataSndSeNameGet(char *name, BattleUnit *unit, int seType)
             if ((unsigned int)(seType - SND_SE_TYPE_STED_BTST) < 2) {
                 dataSndStEdNameGet(name, unit, seType);
             } else {
-                base = sndUnitSeBaseName[charaId];
+                base = sndUnitSeBaseName_AT(charaId);
                 if (base != 0) {
                     strcpy(name, base);
                     strcat(name, plChaMidSeName[seType]);
                 }
             }
         } else if (calcUPGet(unit)->flags & SND_SE_UNIT_FLAG_AGWS) {
-            base = sndUnitSeBaseName[charaId];
+            base = sndUnitSeBaseName_AT(charaId);
             if (base != 0) {
                 if (seType < SND_SE_TYPE_SLOT_FIRST) {
                     strcpy(name, base);
@@ -371,7 +380,7 @@ char *dataSndSeNameGet(char *name, BattleUnit *unit, int seType)
                 }
             }
         } else {
-            base = sndUnitSeBaseName[charaId];
+            base = sndUnitSeBaseName_AT(charaId);
             if (base != 0) {
                 if (seType < SND_SE_TYPE_SLOT_FIRST) {
                     strcpy(name, base);
@@ -819,7 +828,11 @@ int sndSeStop(int unused, int pack)
     int stopped = 0;
 
     if (pack != 0) {
+#ifdef XENO_PC
+        xglSoundEffectStopID(sndBankGet(unused, pack) << 0x10, 0);   /* $a0/$a1 were still the arguments */
+#else
         xglSoundEffectStopID(sndBankGet() << 0x10, 0);
+#endif
         printf(SND_SE_STOP_FORMAT, pack);
         stopped = 1;
     }
@@ -1367,6 +1380,26 @@ static const char *enemyBaseSeName[161] = {
     0, 0, 0, 0,
     0
 };
+
+#ifdef XENO_PC
+static const char *sndUnitSeBaseNamePc(int charaId)
+{
+    unsigned int i = (unsigned int)charaId;
+
+    if (i == 0)
+        return sndUnitSeBaseName[0];
+    i -= 1;
+    if (i < 16)
+        return plChaBaseSeName[i];
+    i -= 16;
+    if (i < 16)
+        return plAgwsBaseSeName[i];
+    i -= 16;
+    if (i < 161)
+        return enemyBaseSeName[i];
+    return 0;
+}
+#endif
 
 static const char *plChaMidSeName[24] = {
     sndJpText, sndMVText, sndDMText, sndAT1Text, sndAT2Text, sndAT34Text,

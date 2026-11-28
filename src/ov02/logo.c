@@ -471,6 +471,50 @@ static LogoTestEnvironment TestEnv_1_00A0F690 = {
 };
 
 /* Plays the IPU movie at path until it ends or START is pressed. Returns 1 when the player skipped it. */
+#ifdef XENO_PC
+/*
+ * PC: the IPU is not emulated (its input DMA never advances, so the PS2
+ * loop below would wait for the end of the stream forever). The logo is
+ * decoded by ffmpeg from the disc instead and shown in the window
+ * (pc/src/pc_movie.c); mods/movies/<name>.mp4 may replace it.
+ */
+extern int xglCdGetFileData(const char *path, void *file_position);
+extern int pc_movie_open(const char *name, unsigned int lbn, int size);
+extern int pc_movie_play(int *frame);
+extern void pc_movie_close(void);
+
+static int ipuplay(const char *path)
+{
+    unsigned int position[12];      /* CdFilePosition: lbn at +0, bytes at +4, source at +0x24 (0 = disc) */
+    unsigned int lbn = 0;
+    int size = 0;
+    int skipped = 0;
+    int frame;
+
+    memset(position, 0, sizeof(position));
+    if (xglCdGetFileData(path, position) == 0 && ((unsigned char *)position)[0x24] == 0) {
+        lbn = position[0];
+        size = (int)position[1];
+    }
+    if (pc_movie_open(path, lbn, size) != 0)
+        return 0;
+    for (;;)
+    {
+        if (PadData.half_2a & PAD_START)
+        {
+            skipped = 1;
+            xglSoundEffectNormalDirect(SE_DECIDE);
+            break;
+        }
+        if (pc_movie_play(&frame) != 0)
+            break;
+        xglSleep();
+    }
+    pc_movie_close();
+    xglSleep();
+    return skipped;
+}
+#else
 static int ipuplay(const char *path)
 {
     LogoMovieInfo movie;
@@ -518,6 +562,7 @@ static int ipuplay(const char *path)
     xglSleep();
     return skipped;
 }
+#endif /* XENO_PC */
 
 const char namcoLogoPath[] = "data\\namco.ipu";
 const char msiLogoPath[24] = "data\\logo_msi.ipu";

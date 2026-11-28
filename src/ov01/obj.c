@@ -17,8 +17,23 @@ typedef union ObjectTaskStorage {
 } ObjectTaskStorage;
 
 static ObjectWork objWork[OBJ_WORK_COUNT];
+#ifdef XENO_PC
+/*
+ * xglTaskInitial lays the task slots out directly after the scheduler, so the
+ * slots must follow taskMan in memory; the PS2 link put taskBuf right there.
+ * The PC link places the statics elsewhere (the slots were built over objWork
+ * and beyond, corrupting the battle's work pool), so keep them together.
+ */
+static struct {
+    XglTaskScheduler man;
+    ObjectTaskStorage buf[OBJ_TASK_CAPACITY];
+} objTaskPool;
+#define taskMan (objTaskPool.man)
+#define taskBuf (objTaskPool.buf)
+#else
 static XglTaskScheduler taskMan;
 static ObjectTaskStorage taskBuf[OBJ_TASK_CAPACITY];
+#endif
 
 const char objRemoveError[24] = "** objRemove: Error\n";
 const char objEntryPureErrorText[24] = "** objEntryPure: Error\n";
@@ -31,6 +46,10 @@ const char objFifoPushErrorText[24] = "** fifoPush error\n";
 const char objFifoPopErrorText[24] = "** fifoPop error\n";
 
 /* Clears every task slot, then initializes the task scheduler and the work pool. */
+#ifdef XENO_PC
+typedef char objTaskPoolLayoutCheck[__builtin_offsetof(__typeof__(objTaskPool), buf) == sizeof(XglTaskScheduler) ? 1 : -1];
+#endif
+
 void objInit(void) {
     int index;
     unsigned char *slot;

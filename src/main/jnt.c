@@ -827,11 +827,17 @@ JntStaticChannel *JNT_constructMatrix(JntWork *work, JntStaticChannel *channel)
             JntProductionConsumer consumer = producer->consumers[interrupt_channel];
             int argument = producer->consumer_arguments[interrupt_channel];
             unsigned int address = (unsigned int)consumer;
+#ifdef XENO_PC
+            if (PC_IS_CODE_ADDRESS(address)) {
+                consumer(work, channel, argument);
+            }
+#else
             if (address - JNT_CONSUMER_CODE_BASE <= JNT_CONSUMER_CODE_SPAN) {
                 if ((address & 3U) == 0) {
                     consumer(work, channel, argument);
                 }
             }
+#endif
         }
         /* A link flag takes translation or rotation from an earlier joint's matrix when that joint is already built. */
         switch (channel->type) {
@@ -3002,8 +3008,12 @@ int JNT_startProduction(float current_frame, JntProducer *producer, void *actor)
         consumer = producer->consumers[0];
         consumer_argument = producer->consumer_arguments[0];
         consumer_address = (unsigned int)consumer;
+#ifdef XENO_PC
+        if (PC_IS_CODE_ADDRESS(consumer_address)) {
+#else
         if (consumer_address - JNT_CONSUMER_CODE_BASE <= JNT_CONSUMER_CODE_SPAN &&
             (consumer_address & 3) == 0) {
+#endif
             consumer(JNT_SCRATCH_BASE, channels, consumer_argument);
             if (owner != 0) {
                 owner->matrix_buffer = work->matrix_buffer;

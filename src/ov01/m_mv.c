@@ -63,7 +63,11 @@ typedef struct MvRenderControl {
     u16 movie_gif_control;
 } MvRenderControl;
 
+#ifdef XENO_PC
+#define MV_RENDER_STATE ((MvRenderControl *)&sRender)     /* sRender is at 0x004A90E0 */
+#else
 #define MV_RENDER_STATE ((MvRenderControl *) 0x004a90e0)
+#endif
 
 static MvGifEnvironment mvEnv;
 

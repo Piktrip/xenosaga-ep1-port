@@ -458,3 +458,79 @@ void GameMovieInit(int size)
     *alpha = MOVIE_ALPHA_OPAQUE;
     *transparent = MOVIE_TRANSPARENCY_OFF;
 }
+
+#ifdef XENO_PC
+/*
+ * Event Theatre (pc/src/pc_theatre.c): plays a pre-rendered scene from the
+ * title screen, with its caption track unless captions is 0, the way
+ * GameMpeg2Play does in the game. START or SELECT stops it. Returns 1 when
+ * stopped by the player. arena is free memory for the caption text and the
+ * movie buffers.
+ */
+int GameTheatreMovie(const char *name, int captions, void *arena)
+{
+    MovieMpegContext mpeg;
+    char *text;
+    char *dst;
+    const char *src;
+    unsigned char *cursor;
+    int size;
+    int time;
+    int status;
+    int stopped = 0;
+    int delay = MOVIE_INPUT_DELAY;
+
+    text = (char *)(((unsigned int)arena + 63) & ~63);
+    /* the caption file is the movie's name with ".cap" */
+    for (src = name, dst = text; *src != 0 && *src != '.'; src++, dst++) {
+        *dst = *src;
+    }
+    dst[0] = '.';
+    dst[1] = 'c';
+    dst[2] = 'a';
+    dst[3] = 'p';
+    dst[4] = 0;
+    size = xglCdReadFile(text, text, 0, 0);
+    if (size < 0) {
+        size = 0;
+    } else {
+        caption_convert(text);
+    }
+    xglMpeg2InfoInit2(&mpeg, text + ((size + 63) & ~63), MOVIE_MPEG_CD_RING_SIZE);
+    if (size == 0 || !captions) {
+        text = 0;
+    }
+    xglRenderClearDepth();
+    if (xglMpeg2Open(&mpeg, name) < 0) {
+        return 0;
+    }
+    for (;;) {
+        status = xglMpeg2Play(&mpeg);
+        if (text != 0) {
+            cursor = (unsigned char *)text;
+            while (*cursor++ != 0) {
+            }
+            time = cursor[0] + (cursor[1] << 8);
+            if (time >= 0 && mpeg.frame >= time) {
+                text = (char *)(cursor + 2);
+            }
+            xglFontPrint(MOVIE_CAPTION_X, MOVIE_CAPTION_Y, MOVIE_TEXT_WHITE, movieCaptionControl);
+            xglFontPrintDirect(text);
+        }
+        if (status != 0) {
+            break;
+        }
+        if (delay != 0) {
+            delay--;
+        } else if (PadData.half_2a & (PAD_START | PAD_SELECT)) {
+            stopped = 1;
+            break;
+        }
+        xglSleep();
+    }
+    xglMpeg2Close(&mpeg);
+    xglRenderCopyDisp2Draw();
+    xglSleep();
+    return stopped;
+}
+#endif

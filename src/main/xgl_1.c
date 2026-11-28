@@ -95,8 +95,13 @@
 #define IPU_CMD   ((volatile u32 *) 0x10002000)
 #define IPU_CTRL  ((volatile u32 *) 0x10002010)
 
+#ifdef XENO_PC
+/* No uncached mirror of RAM on the PC: the buffer itself. */
+#define UNCACHED(address) ((void *) (address))
+#else
 #define UNCACHED(address) \
     ((void *) (((unsigned int) (address) & 0x0FFFFFFF) | 0x20000000))
+#endif
 
 #define D4_TADR   ((volatile u32 *) 0x1000b430)
 #define IPU_BP    ((volatile u32 *) 0x10002020)
@@ -539,6 +544,7 @@ int xglMovieOpen(XglMovieWork *info, int stream)
  * transfer buffers or to memory. Returns 1 when the last frame is reached,
  * -1 on an IPU sync failure or a dropped frame, and 0 otherwise.
  */
+#ifndef XENO_PC
 int xglMoviePlay(XglMovieWork *info)
 {
     int strip;
@@ -714,6 +720,85 @@ int xglMoviePlay(XglMovieWork *info)
     }
     return 0;
 }
+
+#else /* XENO_PC */
+/*
+ * No IPU on the PC: pc_movie.c decodes the frame with ffmpeg (from the source
+ * in memory) and it is laid out as the IPU and the strip copy above would
+ * leave it: macroblocks uploaded through the GS transfer buffers, or a linear
+ * RGBA image in memory. Alpha follows the IPU's colour conversion: 0 (and
+ * black) below threshold0 in all of R, G and B, 0x40 below threshold1, else 0x80.
+ * A streamed movie (GameMoviePlay) is not in memory: its frames still advance
+ * but nothing is decoded.
+ */
+extern const unsigned char *pc_ipum_frame(const void *src, int size, int w, int h, int frames, int index);
+
+static unsigned int movie_pixel(const unsigned char *p, unsigned int th0, unsigned int th1)
+{
+    unsigned int r = p[0], g = p[1], b = p[2];
+
+    if (r < th0 && g < th0 && b < th0)
+        return 0;
+    return r | (g << 8) | (b << 16) | ((r < th1 && g < th1 && b < th1) ? 0x40000000u : 0x80000000u);
+}
+
+int xglMoviePlay(XglMovieWork *info)
+{
+    static int warned;
+    const unsigned char *rgba = 0;
+    int width = info->width, height = info->height;
+    unsigned int th0 = info->threshold0, th1 = info->threshold1;
+    int strip, x, row, col;
+
+    if (!info->streamOpen) {
+        rgba = pc_ipum_frame(info->source, info->sourceSize, width, height, info->frameCount, info->currentFrame);
+    } else if (!warned) {
+        warned = 1;
+        printf("xglMoviePlay: streamed texture movie not decoded on the PC\n");
+    }
+    if (info->transMode != MOVIE_TRANS_MEMORY) {
+        sceGsSyncPath(0, 0);
+        for (strip = 0; strip < height && rgba; strip += MOVIE_MACROBLOCK) {
+            unsigned int *mb = (unsigned int *) info->imageAddress[info->bufferIndex];
+
+            for (x = 0; x < width; x += MOVIE_MACROBLOCK)
+                for (row = 0; row < MOVIE_MACROBLOCK; row++)
+                    for (col = 0; col < MOVIE_MACROBLOCK; col++)
+                        *mb++ = movie_pixel(rgba + ((strip + row) * width + x + col) * 4, th0, th1);
+            make_gstrans(info, strip);
+            xglDmaDirectSrcChain(XGL_DMA_CHANNEL_GIF, info->packetAddress[info->bufferIndex]);
+            info->bufferIndex ^= 1;
+        }
+        sceGsSyncPath(0, 0);
+    } else {
+        if (rgba) {
+            unsigned int *dst = (unsigned int *) info->imageAddress[info->bufferIndex];
+            int i, n = width * height;
+
+            for (i = 0; i < n; i++)
+                dst[i] = movie_pixel(rgba + i * 4, th0, th1);
+        }
+        info->bufferIndex ^= 1;
+    }
+    info->currentFrame++;
+    if (info->currentFrame >= info->frameCount) {
+        if (info->loop == 0) {
+            info->currentFrame = info->frameCount;  /* pc_ipum_frame holds the last frame */
+        } else {
+            info->currentFrame = 0;
+            if (info->streamOpen) {
+                xglCdStreamRewind((struct CdStreamParam *) info);
+                info->ringWrite = 0;
+                info->ringRead = 0;
+                xglCdStreamReadRing((struct CdStreamParam *) info, info->sourceSize);
+                info->ringRead = 0;
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+#endif /* XENO_PC */
 
 /* Closes the movie stream if one is open and resets the IPU. Returns -1 if an IPU sync fails. */
 int xglMovieClose(XglMovieInfo *info)
@@ -985,6 +1070,7 @@ static int errorCallback(int event, MpegErrorInfo *error, MpegCallbackState *sta
     return 1;
 }
 
+#ifndef XENO_PC
 /* Opens the MPEG2 movie: starts the CD stream, creates the decoder with its callbacks and primes the buffers. Returns -1 if the stream cannot be opened. */
 int xglMpeg2Open(XglMovieInfo *info)
 {
@@ -1019,6 +1105,8 @@ int xglMpeg2Open(XglMovieInfo *info)
     } while (SsdGetResultValue(&result) < 0);
     return 0;
 }
+
+#endif /* !XENO_PC */
 
 /* Builds the GIF packet list that loads the decoded picture's macroblocks into the GS buffer. */
 static void setLoadImageTags(unsigned int destination, unsigned int image, int width, int height)
@@ -1059,6 +1147,7 @@ static void setLoadImageTags(unsigned int destination, unsigned int image, int w
     ((XglDmaRefTag *) packet)[-1].tag &= DMA_TAG_ID_CLEAR_MASK;
 }
 
+#ifndef XENO_PC
 /*
  * Decodes the next MPEG2 picture into the video buffer, feeds the sound stream
  * and uploads the frame. Returns 1 at the end of the stream and -1 on a decode error.
@@ -1150,6 +1239,76 @@ int xglMpeg2Close(XglMovieInfo *info)
     xglCdStreamClose((CdStreamParam *) info);
     return 0;
 }
+
+#else /* XENO_PC */
+/*
+ * PC: the movie is decoded by an ffmpeg process and shown straight in the
+ * window at its own resolution (pc/src/pc_movie.c), which also lets a file in
+ * mods/movies replace it. The disc position comes from the game's file table.
+ * GameMpeg2Play passes the movie name as a second argument that the PS2 code
+ * only saw in a register ($a1, still live for xglCdStreamOpen).
+ */
+extern int xglCdGetFileData(const char *path, void *file_position);
+extern int pc_movie_open(const char *name, unsigned int lbn, int size);
+extern int pc_movie_play(int *frame);
+extern void pc_movie_close(void);
+
+int xglMpeg2Open(XglMovieInfo *info, const char *name)
+{
+    unsigned int position[12];      /* CdFilePosition: lbn at +0, stored bytes at +4, source at +0x24 (0 = disc) */
+    unsigned int lbn = 0;
+    int size = 0;
+
+    memset(position, 0, sizeof(position));
+    if (name != 0 && xglCdGetFileData(name, position) == 0 && ((unsigned char *) position)[0x24] == 0) {
+        lbn = position[0];
+        size = (int) position[1];
+    }
+    info->mpeg.frameCount = 0;
+    return pc_movie_open(name, lbn, size);
+}
+
+extern int pc_movie_ps2_frame(unsigned char *destination, int width, int height);
+
+/* Plays on in pc_movie.c; the current frame also goes through the PS2 upload
+ * below so the GS picture (pause screen, captions) shows the movie. */
+int xglMpeg2Play(XglMovieInfo *info)
+{
+    static unsigned long TestEnv[24] = { 0x0000000000000000ULL, 0x5100000b00000000ULL, 0xa08b400000008001ULL, 0x00000053531eeeeeULL, 0x0000000000000000ULL, 0x000000000000003fULL, 0x0000000000000060ULL, 0x0000000000000014ULL, 0x0000000000000000ULL, 0x0000000000000006ULL, 0x0000000000000000ULL, 0x0000000000000008ULL, 0x000000000007000dULL, 0x0000000000000047ULL, 0x0000008000000080ULL, 0x0000008000000080ULL, 0x0000000000000000ULL, 0x0000000000000000ULL, 0x000071f700006ff8ULL, 0x0000000000f00000ULL, 0x00001c0000002000ULL, 0x0000000000000000ULL, 0x00008df700008ff8ULL, 0x0000000000f00000ULL };
+    unsigned long *packet;
+    unsigned long *env;
+    int frame = 0;
+    int status = pc_movie_play(&frame);
+
+    info->mpeg.frameCount = frame;
+    if (status != 0) {
+        return status;
+    }
+    /* the previous frame's upload chain and picture must be fully read
+     * before they are rewritten (a half-written chain ends in a REF instead
+     * of a REFE, and the DMAC walks into whatever follows) */
+    sceGsSyncPath(0, 0);
+    if (pc_movie_ps2_frame(info->videoBuffer, 512, 448)) {
+        info->mpeg.width = 512;
+        info->mpeg.height = 448;
+        setLoadImageTags((unsigned int) info->mpegBuffer, (unsigned int) info->videoBuffer, 512, 448);
+        packet = UNCACHED(info->mpegBuffer);
+        packet[4] = ((unsigned long) sRender.bufferBase0 << 37) | MOVIE_BITBLTBUF_DBW_512;
+        xglDmaDirectSrcChain(XGL_DMA_CHANNEL_GIF, (unsigned int) info->mpegBuffer);
+        sceGsSyncPath(0, 0);
+        env = TestEnv;
+        env[8] = (0x24020000 | sRender.bufferBase0 << 5) | 0x2000000640000000;
+        nmlModelDirectSend(5, env, 12);
+    }
+    return 0;
+}
+
+int xglMpeg2Close(XglMovieInfo *info)
+{
+    pc_movie_close();
+    return 0;
+}
+#endif /* XENO_PC */
 
 /*
  * Lays out the movie buffers in arena, each 64-byte aligned, with the CD

@@ -24,7 +24,11 @@ int Get_Attr(const Vector4 *position, int mapIndex, int attrMask);
 int Check_Undu(const Vector4 *start, const Vector4 *end, int map_index,
                 Vector4 *destination, int query_mode, int excluded_units,
                 int flags);
+#ifdef XENO_PC
+float Get_Height(const Vector4 *position, int mapIndex, int attrMask);
+#else
 void Get_Height(const Vector4 *position, int mapIndex, int attrMask);
+#endif
 void Get_EnemyIDPos(const Vector4 *origin, Vector4 *destination);
 int Check_InsideFan_Wooo(const Vector4 *origin, const Vector4 *target,
                          float facing, float radius, float fanWidthDegrees);

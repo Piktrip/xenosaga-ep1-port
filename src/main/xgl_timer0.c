@@ -116,6 +116,15 @@ int xglArxExtract(u32 *dest, u32 *src)
     u32 *table;
     u32 *cursor = dest;
     int size;
+#ifdef XENO_PC
+    {
+        /* the last frame's DMA may still be reading the memory this
+         * overwrites (a map loaded over the one being drawn): pc_graphics.c */
+        extern void pc_dma_quiesce(void);
+
+        pc_dma_quiesce();
+    }
+#endif
     int payloadSize;
     int i;
     u32 length;

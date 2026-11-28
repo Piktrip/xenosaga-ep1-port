@@ -1437,8 +1437,39 @@ void GameDrawShadow(void)
  * Draws one frame: camera and studio updates, the frame hooks, the scene draw
  * passes (each one replaceable by a callback) and the frame countdown.
  */
+#ifdef XENO_PC
+/* PC test tool: "event <n>" on the XENO_PC_CONTROL file starts event script n
+ * on the next frame, as the developers' debug menu row "Run event" does
+ * (src/main/game_debug_menu.c), to replay a cutscene without walking to it. */
+extern volatile int pc_jump_event;
+#endif
 void GameDrawSync(void)
 {
+#ifdef XENO_PC
+    {
+        /* "fight" on the control file: an encounter with a field enemy */
+        extern volatile int pc_test_fight_request;
+        extern void pc_test_fight(void);
+
+        if (pc_test_fight_request == 1) {
+            pc_test_fight_request = 0;
+            pc_test_fight();
+        } else if (pc_test_fight_request == 2) {
+            /* "gameover": the battle-lost menu (GameOverChoice) on its own */
+            extern int GameOverChoice(void);
+            extern void pc_log(const char *fmt, ...);
+
+            pc_test_fight_request = 0;
+            pc_log("gameover test: choice %d", GameOverChoice());
+        }
+    }
+    if (pc_jump_event) {
+        int ev = pc_jump_event;
+
+        pc_jump_event = 0;
+        Java_xeno_util_Runtime_jump_sub(0x10000000 + ev, -1);
+    }
+#endif
     VibrationEngine();
     xglStudioMainCameraMove();
     xglStudioMove();
@@ -1611,6 +1642,107 @@ static int GameModeEvtDebug(void)
  * Per-frame update of the field mode: pause and menu buttons, battle starts,
  * then the player, actor and map updates. Returns 1 to quit, 0 otherwise.
  */
+#ifdef XENO_PC
+/*
+ * PC conveniences (xmod/main/system_extras.c):
+ *  - Autosave at Doorways: after the event script changes (a map transition)
+ *    and the player has had control for PC_AUTOSAVE_DELAY frames in a row,
+ *    FileAutoSave writes an autosave with the player's position.
+ *  - Battle lost: GameOverChoice (game_over.c) offers Retry Battle (the
+ *    party, items and money as they were before the battle), Open Menu
+ *    (the main menu, then the retry), Load Save and Return to Title Screen.
+ */
+#define PC_AUTOSAVE_DELAY 30
+#define PC_ACTION_TITLE 1
+#define PC_ACTION_LOAD 2
+extern void FileAutoSave(void);
+extern int xmodAutosaveOn(void);
+extern void xmodRequestAction(int action);
+extern int GameOverChoice(void);
+
+static u32 pcAutosaveEvent;
+static int pcAutosaveWait = -1;
+static GameUserSave pcBattleSave;
+
+/* ControlEntry: whether Game() resumes a loaded save (kindDetail). */
+int pcGameResumes(void)
+{
+    return GameLoopState.kindDetail;
+}
+
+void pcGameSetResume(int resume)
+{
+    GameLoopState.kindDetail = resume;
+}
+
+static void pcAutosaveReset(void)
+{
+    pcAutosaveEvent = GameLoopState.current_event_id;
+    pcAutosaveWait = -1;
+}
+
+static void pcAutosaveTick(void)
+{
+    Actor *player = GameLoopState.controlled_actor;
+    int ready;
+
+    if (GameLoopState.current_event_id != pcAutosaveEvent) {
+        pcAutosaveEvent = GameLoopState.current_event_id;
+        pcAutosaveWait = PC_AUTOSAVE_DELAY;
+    }
+    if (pcAutosaveWait < 0)
+        return;
+    /* The same conditions under which Triangle opens the main menu. */
+    ready = !(GameLoopState.flags_wide & (GAME_FLAG_NO_TALK_POINT | GAME_FLAG_ACTOR_LOOK_AT | GAME_FLAG_ACTOR_HOLD | GAME_FLAG_SCRIPT_END))
+        && WIN_checkActiveWindow() == 0 && SCRIPT_sceneChangeTimeGet() == 0
+        && !(GameLoopState.flags & GAME_FLAG_ENTERED_SCRIPT) && player != 0
+        && enepc[player->number].encount_lock == 0 && xglCdSync() == 0
+        && SCRIPT_talkIgnoreGet() == 0 && GameLoopState.status == 0
+        && GameLoopState.event_sub_id == 0 && UmnSimulationNo == 0;
+    if (!ready) {
+        pcAutosaveWait = PC_AUTOSAVE_DELAY;
+        return;
+    }
+    if (--pcAutosaveWait > 0)
+        return;
+    pcAutosaveWait = -1;
+    if (!xmodAutosaveOn())
+        return;
+    QuadwordCopy(&GameLoopState.saved_actor_position, &player->position);
+    QuadwordCopy(&GameLoopState.saved_actor_rotation, &player->rotation);
+    FileAutoSave();
+}
+
+static void pcBattleSnapshot(int restore)
+{
+    GameUserSave *save = &pcBattleSave;
+    int i;
+
+    for (i = 0; i < GAME_ORG_COUNT; i++) {
+        if (restore) orgData[i] = save->org[i]; else save->org[i] = orgData[i];
+    }
+    for (i = 0; i < GAME_PLAYER_COUNT; i++) {
+        if (restore) plChaData[i] = save->players[i]; else save->players[i] = plChaData[i];
+    }
+    for (i = 0; i < GAME_BOX_COUNT; i++) {
+        if (restore) {
+            itmBox[i] = save->item_box[i];
+            wpnBox[i] = save->weapon_box[i];
+            bltBox[i] = save->bullet_box[i];
+            accBox[i] = save->accessory_box[i];
+            evtBox[i] = save->event_box[i];
+        } else {
+            save->item_box[i] = itmBox[i];
+            save->weapon_box[i] = wpnBox[i];
+            save->bullet_box[i] = bltBox[i];
+            save->accessory_box[i] = accBox[i];
+            save->event_box[i] = evtBox[i];
+        }
+    }
+    if (restore) moneyBox = save->money; else save->money = moneyBox;
+}
+#endif
+
 int GameModeCfMain(void)
 {
     VMSlot umn_arguments[2];
@@ -1629,6 +1761,9 @@ int GameModeCfMain(void)
 
     GameLoopState.flags &= ~GAME_FLAG_PAUSE;
     SCRIPT_incCfTime();
+#ifdef XENO_PC
+    pcAutosaveTick();
+#endif
     /* START pauses and TRIANGLE opens the main menu, when no talk, window or script blocks it. */
     if (PadData.pressed & (PAD_START | PAD_TRIANGLE)) {
         const u64 *button_words;
@@ -1712,6 +1847,13 @@ int GameModeCfMain(void)
     if (GameLoopState.event_sub_id != 0) {
         const char *always_method;
         EnemyWorkPostTalk *battle_enemies;
+#ifdef XENO_PC
+        u32 pcBattleId = GameLoopState.event_sub_id;
+        Actor *pcBattleEnemy = GameLoopState.battle_enemy;
+
+        pcBattleSnapshot(0);
+pc_retry_battle:
+#endif
 
         Game_Data_Push();
         GameLoopState.kind = GAME_MODE_BATTLE;
@@ -1731,11 +1873,51 @@ int GameModeCfMain(void)
             return 1;
         }
         battle_result = func_00A0B5F0();
+#ifdef XENO_PC
+        {
+            extern int pc_test_force_lose(void);
+            if (pc_test_force_lose())
+                battle_result = BATTLE_RESULT_LOSE;
+        }
+#endif
         if (battle_result == BATTLE_RESULT_LOSE && !(GameLoopState.battle_flags & 0x40)) {
             xglFontLoad(1, 0);
             WindowTexLoad(0, 0);
+#ifdef XENO_PC
+            {
+                int pcChoice = GameOverChoice();
+
+                if (pcChoice <= 1) {
+                    /* Back to the field state from before the battle, the
+                     * party as it was, optionally the main menu, then the
+                     * same battle again. */
+                    Game_Data_Pop();
+                    xglFontLoad(1, 0);
+                    WindowTexLoad(0, 0);
+                    pcBattleSnapshot(1);
+                    if (pcChoice == 1) {
+                        GameStateSaveCameraLight();
+                        nmlModelSendMenuStart();
+                        xglCullingIgnore();
+                        MainMenu();
+                        xglCullingIgnoreOff();
+                        nmlModelSendMenuEnd();
+                        GameStateRestoreCameraLight();
+                        if (GameLoopState.flags & GAME_FLAG_EXIT)
+                            return 1;
+                    }
+                    GameLoopState.event_sub_id = pcBattleId;
+                    GameLoopState.battle_enemy = pcBattleEnemy;
+                    goto pc_retry_battle;
+                }
+                xmodRequestAction(pcChoice == 2 ? PC_ACTION_LOAD : PC_ACTION_TITLE);
+                GameLoopState.flags |= GAME_FLAG_QUIT;
+                return 1;
+            }
+#else
             GameLoopState.flags |= GAME_FLAG_QUIT | GAME_FLAG_GAME_OVER;
             return 1;
+#endif
         }
         Game_Data_Pop();
         xglFontLoad(1, 0);
@@ -1878,7 +2060,32 @@ int GameModeCfMain(void)
     radar.y = GAME_RADAR_Y;
     radar.red = radar.green = radar.blue = GAME_RADAR_RGB;
     radar.alpha = GAME_RADAR_ALPHA;
+#ifdef XENO_PC
+    /* Widescreen: the 2D is squeezed into the 4:3 middle of the 16:9 screen
+     * (pc_gs.c); the radar goes to the bottom-right corner of the 16:9
+     * screen instead. A GS NOP write carrying a marker (ignored by a real
+     * GS) before and after its draws tells pc_gs.c to move them 64 squeezed
+     * pixels right, scissor included. */
+    {
+        extern int pc_widescreen;
+        static u32 shiftOn[12] __attribute__((aligned(16))) = {
+            0, 0, 0, 0x51000002U, 0x8001U, 0x10000000U, 0xEU, 0, 64, 0x58574D4BU, 0x7FU, 0 };
+
+        if (pc_widescreen)
+            nmlModelDirectSend(5, shiftOn, 3);
+    }
+#endif
     GameRadarDraw(&radar);
+#ifdef XENO_PC
+    {
+        extern int pc_widescreen;
+        static u32 shiftOff[12] __attribute__((aligned(16))) = {
+            0, 0, 0, 0x51000002U, 0x8001U, 0x10000000U, 0xEU, 0, 0, 0x58574D4BU, 0x7FU, 0 };
+
+        if (pc_widescreen)
+            nmlModelDirectSend(5, shiftOff, 3);
+    }
+#endif
     }
     return 0;
 }
@@ -2095,6 +2302,9 @@ void Game(void)
     } else {
         Java_xeno_util_Runtime_jump_sub(GameLoopState.current_event_id, -1);
     }
+#ifdef XENO_PC
+    pcAutosaveReset();
+#endif
     /* Each frame runs the current mode, then the scheduler and the draw. */
     while (1) {
         if (GameLoopState.frame_hook != 0) {
@@ -2129,6 +2339,18 @@ void Game(void)
             GameModeDebugMenu();
             break;
         }
+#ifdef XENO_PC
+        {   /* Event Theatre: Select ends the scene and returns to the list */
+            extern int pc_theatre_active(void);
+
+            if (pc_theatre_active() && (PadData.pressed & PAD_SELECT)) {
+                extern void pc_theatre_stop_all(void);
+
+                pc_theatre_stop_all();
+                GameLoopState.flags |= GAME_FLAG_EXIT;
+            }
+        }
+#endif
         if (GameLoopState.flags & GAME_FLAG_LEAVE_LOOP) {
             break;
         }

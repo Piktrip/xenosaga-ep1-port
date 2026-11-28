@@ -121,6 +121,15 @@ extern PadPrefix PadData;
  * Runs the battle main loop until the sequencer returns 0. Holding the abort
  * buttons with START leaves the loop early.
  */
+#ifdef XENO_PC
+typedef struct XmodBatCtrl { int field00; int field04; } XmodBatCtrl;
+static int battleDispMode; /* defined below */
+extern XmodBatCtrl *batCtrlGet(void);
+extern int xmodBattleExtraSteps(int dispMode, int phase);
+extern void xmodPadHide(void);
+extern void xmodPadRestore(void);
+extern void MCamExec(void);
+#endif
 void battleProc(void) {
     XglClock clock;
     int mask;
@@ -145,6 +154,30 @@ void battleProc(void) {
             sndMuStop();
             break;
         }
+#ifdef XENO_PC
+        /* xmod/ov01/battle_speed.c: battle speed 2x and mash fast-forward run
+         * the update steps extra times, with this frame's button presses
+         * hidden from them so each press is taken once. */
+        {
+            int extra = xmodBattleExtraSteps(battleDispMode, batCtrlGet()->field04);
+
+            if (extra > 0) {
+                xmodPadHide();
+                while (extra-- > 0) {
+                    if (battleSeq() == 0) {
+                        xmodPadRestore();
+                        goto end;
+                    }
+                    thinkProcessExec();
+                    objExec();
+                    ACT_update();
+                    sefExecEffect();
+                    MCamExec();
+                }
+                xmodPadRestore();
+            }
+        }
+#endif
         if (pauseProc() != 0) {
             if (battleSeq() == 0) {
                 goto end;

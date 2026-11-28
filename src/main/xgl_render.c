@@ -699,8 +699,17 @@ static void xglRenderSyncMove(void)
 
     while (sceGsSyncV(0) != 0) {
     }
+#ifdef XENO_PC
+    /* Sleep until the next vsync instead of spinning a host core: the vsync
+     * callback counts before sceGsSyncV wakes (pc_device.c), so this ends
+     * on the same vsync as the busy loop would. */
+    while (VSyncCount < RENDER_VSYNC_PER_FRAME) {
+        sceGsSyncV(0);
+    }
+#else
     while (VSyncCount < RENDER_VSYNC_PER_FRAME) {
     }
+#endif
 
     if (VSyncCount >= RENDER_VSYNC_LATE) {
         sRender.frame_delta = 1;

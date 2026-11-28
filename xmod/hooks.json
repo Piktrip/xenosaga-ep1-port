@@ -1,0 +1,10 @@
+{
+  "note": "unit: which file holds the target (main, ov01, ov02, ov10, ov11, ov12). target: the original function. with: the mod function that replaces it. orig: optional name of a stub that runs the original.",
+  "hooks": [
+    {"unit": "main", "target": "subMenuSystemInit", "with": "mod_subMenuSystemInit", "orig": "orig_subMenuSystemInit"},
+    {"unit": "main", "target": "subMenuSystemMain", "with": "mod_subMenuSystemMain", "orig": "orig_subMenuSystemMain"},
+    {"unit": "ov01", "target": "calcResult", "with": "mod_calcResult", "orig": "orig_calcResult"},
+    {"unit": "ov01", "target": "calcHitDmg", "with": "mod_calcHitDmg", "orig": "orig_calcHitDmg"},
+    {"unit": "ov01", "target": "pauseProc", "with": "mod_pauseProc"}
+  ]
+}

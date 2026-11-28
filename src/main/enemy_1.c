@@ -542,7 +542,11 @@ void Enemy_Route(Actor *self)
     if (work->spline_point_count * 128 - 384 <= saved_parameter &&
         (self->flags & ACTOR_FLAG_HOMING) != 0) {
         if (work->pause_kind != ENEMY_MOVE_ROUTE_B) {
+#ifdef XENO_PC
+            Set_Spline_By_Random(self);     /* $a0 still held self on the PS2 */
+#else
             Set_Spline_By_Random();
+#endif
         } else {
             Set_Spline_By_Route(self, 0);
         }

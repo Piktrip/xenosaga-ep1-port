@@ -50,7 +50,12 @@ typedef struct CallJavaEnemyWork {
     u8 unmodeled_37e6[0x38b0 - 0x37e6];
 } CallJavaEnemyWork;
 
+#ifndef XENO_PC
 extern EnemyWork enepc[16];
+#else
+/* PC: modern GCC refuses an array of the still-incomplete EnemyWork; only its address is used. */
+extern char enepc[];
+#endif
 extern CallJavaGameLoopStatePrefix GameLoopState[];
 
 extern float LocaterAngle[16];

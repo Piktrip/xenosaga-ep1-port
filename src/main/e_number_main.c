@@ -345,8 +345,29 @@ void eNumberSet(ENumberMainData *number, int unused)
  * Copies the sprite's position, work and colour into its render fields and
  * queues it for printing.
  */
+#ifdef XENO_PC
+extern int pc_buttons_sprite_code(int sprite_id);       /* pc/src/pc_buttons.c */
+extern void xglFontPrint(int x, int y, int depth, const char *text);
+#endif
 void eSpriteMain(ESpriteMainData *sprite)
 {
+#ifdef XENO_PC
+    /* Xbox / Switch layout: a PlayStation button sprite (results screen,
+     * menus) is drawn as the layout's font glyph, centred on it */
+    {
+        int euc = pc_buttons_sprite_code(((ESprite *)sprite)->spriteId);
+
+        if (euc) {
+            PrintSpriteInfo *info = (PrintSpriteInfo *)&sprite->renderX;
+            char text[8] = { 0x0B, 0x19, 0x00, 0x0D, 0x00, (char)(euc >> 8), (char)euc, 0 };
+
+            endSpriteSet(info, 5);
+            xglFontPrint(sprite->x + (info->width - 20) / 2, sprite->y + (info->height - 24) / 2,
+                         sprite->work, text);
+            return;
+        }
+    }
+#endif
     endSpriteSet(&sprite->renderX, 5);
     sprite->renderX = sprite->x;
     sprite->renderWork = sprite->work;

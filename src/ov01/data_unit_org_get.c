@@ -1100,6 +1100,20 @@ int dataFileLoadNB(const char *filename, void *destination)
     }
     cdReqNum++;
     printf(unitOrgNBreadText, cdReqNum, filename, destination);
+#ifdef XENO_PC
+    {
+        /* XENO_PC_TEST_NB_MISSING=1: once, queue a request for a file that is
+         * not on the disc behind this one (as KOS-MOS's finisher does with
+         * its sound bank) to test the CD queue (xgl_cd.c queue_next). */
+        extern char *getenv(const char *);
+        static int tested;
+
+        if (!tested && getenv("XENO_PC_TEST_NB_MISSING")) {
+            tested = 1;
+            dataFileLoadNB("data\\yamamoto\\snd\\sed\\pctest00.bin", destination);
+        }
+    }
+#endif
     return 1;
 }
 

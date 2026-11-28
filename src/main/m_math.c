@@ -328,10 +328,18 @@ Vector4 *MMathCalcDirVector(Vector4 *destination, const Vector4 *source,
 }
 
 /* Calls srsAtan2 on the XZ offset from `from` to `to`; the angle is not returned. */
+#ifdef XENO_PC
+/* Callers use the angle the PS2 left in $f0 from srsAtan2: return it. */
+float MMathCalcDir(const Vector4 *from, const Vector4 *to)
+{
+    return srsAtan2(to->x - from->x, to->z - from->z);
+}
+#else
 void MMathCalcDir(const Vector4 *from, const Vector4 *to)
 {
     srsAtan2(to->x - from->x, to->z - from->z);
 }
+#endif
 
 /*
  * Writes the angles from source to target into out: x from the height difference

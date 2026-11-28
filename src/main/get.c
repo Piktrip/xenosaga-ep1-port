@@ -747,7 +747,12 @@ float Get_HeightAttr(const Vector4 *position, int mapIndex, int attrMask,
 }
 
 /* Runs the height query at position into UnduTest, with the header choice of Get_HeightAttr. */
+#ifdef XENO_PC
+/* Callers use the height the PS2 left in $f0 from UnduCheck: return it. */
+float Get_Height(const Vector4 *position, int mapIndex, int attrMask)
+#else
 void Get_Height(const Vector4 *position, int mapIndex, int attrMask)
+#endif
 {
     UnduParamInit(&UnduTest);
     UnduTest.queryFlags = 0;
@@ -757,7 +762,11 @@ void Get_Height(const Vector4 *position, int mapIndex, int attrMask)
     } else {
         UnduTest.header = UnduDataGetHeader(mapIndex, GET_UNDU_HEADER_BY_INDEX);
     }
+#ifdef XENO_PC
+    return UnduCheck(position, 0, &UnduTest);
+#else
     UnduCheck(position, 0, &UnduTest);
+#endif
 }
 
 /* Returns the attribute at position on mapIndex; attrMask always gets bit 0x800 set. */

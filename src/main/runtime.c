@@ -2052,6 +2052,25 @@ void Java_xeno_util_Runtime_CaptureStart__Ljava_lang_String_I(JThread *thread,
 void Java_xeno_util_Runtime_jump_sub(int destination, int entrance)
 {
     int sequence;
+#ifdef XENO_PC
+    {   /* XENO_PC_TIMING_LOG: where every jump goes (an event's end is its jump out) */
+        extern int pc_timing_log_on(void);
+        extern void pc_log(const char *, ...);
+        if (pc_timing_log_on())
+            pc_log("jump: %d entrance %d", destination & ~RUNTIME_JUMP_FLAGS_MASK, entrance);
+    }
+    {   /* Event Theatre (pc/src/pc_theatre.c): notes story events in normal
+         * play; during a theatre scene, a jump out of the scene ends it */
+        extern int pc_theatre_jump(int destination);
+        int to = pc_theatre_jump(destination);
+
+        if (to == -1) {
+            GameLoopState.flags |= GAME_FLAG_EXIT;
+            return;
+        }
+        destination = to;
+    }
+#endif
     tyaCaptureEnd();
     xglSoundStreamStop(0);
     GameMovieStop();

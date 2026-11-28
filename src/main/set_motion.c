@@ -188,7 +188,14 @@ extern void Set_Motion(struct Actor *actor, int motion, unsigned int mode);
 extern void Enemy_Command_LookAt(struct Actor *actor, int target);
 extern void Enemy_Command_Freeze(struct Actor *actor, int frozen);
 extern void UnduParamInit(UnduParam *param);
+#ifdef XENO_PC
+/* The definition returns a float: on i386 it comes back on the x87 stack,
+ * and a call through a void declaration never pops it. Eight such calls
+ * fill the stack and every later x87 result (libm tanf, ...) is NaN. */
+extern float UnduCheck(const Vector4 *position, void *exclude, UnduParam *param);
+#else
 extern void UnduCheck(const Vector4 *position, void *exclude, UnduParam *param);
+#endif
 extern void Enemy_ActionReady(struct Actor *actor, int action);
 
 extern int Check_Straight_ID(float heading, float *previous,
@@ -1431,3 +1438,27 @@ void Actor_LookAt_Init(struct Actor *actor)
     *ACTOR_LOOKAT_TARGET(actor) = -1;
     enepc[ACTOR_NUMBER(actor)].look_target.lookat_point = 0;
 }
+
+#ifdef XENO_PC
+/*
+ * PC test tool: "fight" on the XENO_PC_CONTROL file (pc_video.c) starts an
+ * encounter with the first active field enemy that has monster sets, as
+ * touching it would, so battles can be tested without walking to one.
+ */
+void pc_test_fight(void)
+{
+    extern void pc_log(const char *fmt, ...);
+    short i;
+
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        /* an enemy: active, not the player, with monster sets and enemy state */
+        if ((void *)&actor[i] != (void *)GameLoopState.player && actor[i].active_state > 0
+                && enepc[i].state_flags != 0 && actor[i].hearing.monster_set_numbers[0] > 0) {
+            pc_log("fight: encounter with actor %d", i);
+            Check_Encount((EncountActor *)&actor[i], 1, 0);
+            return;
+        }
+    }
+    pc_log("fight: no field enemy can start a battle here");
+}
+#endif

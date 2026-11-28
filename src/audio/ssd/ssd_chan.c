@@ -467,6 +467,12 @@ void SsdKeyonChannelWave(SsdChannel *channel, SsdMidiEvent *event)
 {
     SsdWaveSample *wave = channel->wave_data;
     SsdWaveBank *bank = channel->bank_data;
+#ifdef XENO_PC
+    /* a freshly reset channel is WAVE-typed with no wave; on the IOP the
+     * reads below hit RAM at 0 (a silent garbage note), here they crash */
+    if (wave == 0 || bank == 0)
+        return;
+#endif
     unsigned int sample_address = wave->body_offset;
     SsdVoice *voice = SsdGetKeyonVoice(channel, &channel->voice_range);
 

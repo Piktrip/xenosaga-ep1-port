@@ -79,6 +79,39 @@ typedef struct SsdVagPacket {
 
 SsdVagWork SsdVagStrWork;
 
+#ifdef XENO_PC
+/* Optional replacement audio for stream 0 (pc/src/pc_audio_mods.c): the
+ * stream keeps running with its voices muted and drives the replacement. */
+int pc_stream_started(void);
+void pc_stream_stopped(void);
+void pc_music_state(int sequence_id, int playing, int volume_q15);
+void pc_spu2_mute(int first_voice, int count);
+void pc_stream_pitch(int pitch);
+#define PC_STREAM_ID (-1000)
+static int pc_stream_replaced;
+
+/* Called every output block on the IOP thread. */
+void SsdPcStreamPoll(void)
+{
+    int master, volume;
+
+    if (!pc_stream_replaced) {
+        pc_spu2_mute(0, 0);
+        return;
+    }
+    pc_spu2_mute(SSD_VAG_FIRST_VOICE, SsdVagStrWork.channel_count);
+    pc_stream_pitch(SsdVagStrWork.channels[0].pitch);
+    master = SsdVagStrWork.master_volume.current.value >> 16;
+    volume = SsdVagStrWork.channels[0].controls[0].current.value >> 16;
+    master = master < 0 ? 0 : master > 127 ? 127 : master;
+    volume = volume < 0 ? 0 : volume > 127 ? 127 : volume;
+    pc_music_state(PC_STREAM_ID, SsdVagStrWork.status == SSD_STREAM_PLAYING &&
+                                     !(SsdVagStrWork.flags & SSD_STREAM_FLAG_SUSPENDED),
+                   /* SsdCalcDirectVoiceVolume squares the combined 0..127 volume */
+                   (master * volume / 127) * (master * volume / 127) * 32768 / (127 * 127));
+}
+#endif
+
 void SsdInitVagStream(int bytes_per_channel, int channels,
                      void (*callback)(void *), void *arg);
 
@@ -205,6 +238,11 @@ void SsdDisposeVagStream(void)
         SsdVagStrWork.buffers[0] = 0;
     }
     SsdVagStrWork.flags = 0;
+#ifdef XENO_PC
+    if (pc_stream_replaced)
+        pc_stream_stopped();
+    pc_stream_replaced = 0;
+#endif
 }
 
 void SsdResumeVagStream(void)
@@ -244,6 +282,9 @@ void SsdPlayVagStream(int volume, int ticks, int pitch)
             SsdVagStrWork.channels[channel].pitch = pitch;
         }
         SsdVagStrWork.status = SSD_STREAM_PLAYING;
+#ifdef XENO_PC
+        pc_stream_replaced = pc_stream_started();
+#endif
         SsdSetVagStreamMasterVolume(volume, ticks);
         CpuDisableIntr();
         SsdVagStreamBlockTrans(SsdVagStrWork.dma_channel, 1, 0, 0);
@@ -260,6 +301,11 @@ void SsdStopVagStream(int ticks)
         SsdSetVagStreamMasterVolume(0, ticks);
         if (ticks == 0) {
             SsdVagStrWork.status = SSD_STREAM_STOPPED;
+#ifdef XENO_PC
+            if (pc_stream_replaced)
+                pc_stream_stopped();
+            pc_stream_replaced = 0;
+#endif
             SsdVagStreamClearMemory(SsdVagStrWork.buffers[0], SsdVagStrWork.buffer_bytes);
             CpuDisableIntr();
             SsdVagStreamBlockTrans(SsdVagStrWork.dma_channel, 0, 0, 0);

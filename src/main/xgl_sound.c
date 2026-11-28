@@ -650,7 +650,12 @@ int xglSoundEffectCheckID(int soundEffectId)
         bank = soundEffectId >> 16;
         handle = SoundWork.effect_banks[bank].handle;
         if (handle != SOUND_HANDLE_NONE) {
+#ifdef XENO_PC
+            /* the PS2 left a stale $a1 as the mode; 0 = playing in any mode */
+            ((int (*)(int, int))SsdCheckPlayEffect)((handle << 16) + (soundEffectId & 0xFFFF), 0);
+#else
             SsdCheckPlayEffect((handle << 16) + (soundEffectId & 0xFFFF));
+#endif
         }
     }
     do {
@@ -667,6 +672,13 @@ void xglSoundStreamOpenPcm(int stream, const char *source)
 
     if (stream == 0) {
         state = &SoundWork.stream;
+#ifdef XENO_PC
+        {   /* names the stream for replacement audio (pc_audio_mods.c) */
+            extern void pc_audio_note_stream(const char *path);
+
+            pc_audio_note_stream(source);
+        }
+#endif
         if ((source != 0) && (xglCdStreamOpen(&state->cd, source) >= 0)) {
             state->cd.ring_size = SOUND_STREAM_CHUNK;
             xglCdStreamReadRing(&state->cd, SOUND_STREAM_PREFILL_BYTES);
@@ -693,6 +705,13 @@ void xglSoundStreamOpenVagStereoParam(int stream, const char *source, int pitch,
 
     if (stream == 0) {
         state = &SoundWork.stream;
+#ifdef XENO_PC
+        {   /* names the stream for replacement audio (pc_audio_mods.c) */
+            extern void pc_audio_note_stream(const char *path);
+
+            pc_audio_note_stream(source);
+        }
+#endif
         if ((source != 0) && (xglCdStreamOpen(&state->cd, source) >= 0)) {
             state->cd.ring_size = SOUND_STREAM_CHUNK;
             xglCdStreamReadRing(&state->cd, SOUND_STREAM_PREFILL_BYTES);
@@ -724,6 +743,13 @@ void xglSoundStreamOpenVagMultiParam(int stream, const char *source, int pitch, 
 
     if (stream == 0) {
         state = &SoundWork.stream;
+#ifdef XENO_PC
+        {   /* names the stream for replacement audio (pc_audio_mods.c) */
+            extern void pc_audio_note_stream(const char *path);
+
+            pc_audio_note_stream(source);
+        }
+#endif
         if ((source != 0) && (xglCdStreamOpen(&state->cd, source) >= 0)) {
             state->cd.ring_size = SOUND_STREAM_CHUNK;
             xglCdStreamReadRing(&state->cd, SOUND_STREAM_PREFILL_BYTES);
@@ -936,6 +962,7 @@ void xglMakeSePacket(short command, ...)
     int remaining;
 
     if (work->packet_count < SOUND_SE_PACKET_COUNT + 1) {
+#ifndef XENO_PC
         SOUND_ARGUMENT_START(args, command);
         packet = &work->packets[work->packet_count];
         arguments = args;
@@ -947,6 +974,18 @@ void xglMakeSePacket(short command, ...)
             packet->arguments[3 - remaining] = slot->value;
             remaining--;
         } while (remaining >= 0);
+#else
+        /* PC: i386 varargs are 4-byte slots, not the EE's 8-byte ones. */
+        __builtin_va_list ap;
+
+        (void)args; (void)arguments; (void)slot;
+        __builtin_va_start(ap, command);
+        packet = &work->packets[work->packet_count];
+        work->packets[work->packet_count].command = command;
+        for (remaining = 0; remaining < 4; remaining++)
+            packet->arguments[remaining] = __builtin_va_arg(ap, int);
+        __builtin_va_end(ap);
+#endif
         SoundWork.packet_count++;
     }
 }

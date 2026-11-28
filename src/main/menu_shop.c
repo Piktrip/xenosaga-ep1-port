@@ -1060,7 +1060,13 @@ void WindowSPSelectJump(WindowSPCursor *cursor, int selection);
 extern MenuTextEntry *func_A2C918(unsigned int itemId);
 extern MenuTextEntry *func_A2C968(unsigned int itemId);
 extern const char *MenuCharNameGet(int unitId);
+#ifdef XENO_PC
+/* The definition takes a 64-bit first argument: one register on the PS2,
+ * two stack words on i386. */
+extern const char *MenuNumberTextGet(long long value, int digits, int flag);
+#else
 extern const char *MenuNumberTextGet(long value, int digits, int flag);
+#endif
 extern void eSpriteSet(void *sprite, short spriteId);
 extern void eSpriteMain(void *sprite);
 static void MenuShopList(TskObject *task, void *data);

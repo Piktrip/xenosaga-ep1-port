@@ -227,6 +227,10 @@ extern void MenuBibrationSet(unsigned char pad, unsigned char mode,
                              unsigned char strength, unsigned char duration);
 
 extern void MenuSystemMenuMain(void);
+#ifdef XENO_PC
+extern void xmodMenuReset(void);
+extern void xmodMenuFrame(void);
+#endif
 const MenuSystemMessageStorage messageTexts = {
     .words = {0x004C9338, 0x004C9380, 0x004C93A8, 0x004C93D0,
               0x004C93F8, 0x004C9428, 0x004C9460, 0}
@@ -798,6 +802,9 @@ void subMenuSystemMain(void)
     MenuSystemMenuMain();
     xglFontDebugPrintf(0, 64, systemText);
     xglFontDebugPrintf(0, 80, messageDelayFormat, MenuWork.messageIndex);
+#ifdef XENO_PC
+    xmodMenuFrame(); /* xmod/main/options_menu.c: the Mod Options page */
+#endif
 }
 
 /* Places the option blocks after workEnd, loads the saved option values and
@@ -806,6 +813,10 @@ void subMenuSystemInit(int workEnd)
 {
     PartyDataPrefix *party;
     void *cursor = (void *)((workEnd + 127) & -128);
+
+#ifdef XENO_PC
+    xmodMenuReset();
+#endif
 
     MenuSystemPas = cursor;
     cursor += sizeof(*MenuSystemPas);

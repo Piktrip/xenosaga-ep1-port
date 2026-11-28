@@ -1729,6 +1729,22 @@ extern const char calcPLICHIGEKIText[]; /* "** PL ICHIGEKI\n" */
  * has PL ICHIGEKI active turns a hit class below 2 into a hit of class 1 whose
  * damage is the target's maxHp. Always returns 1.
  */
+#ifdef XENO_PC
+/* xmod/ov01/battle_rules.c adjusts every resolved hit (Hard damage, cheats):
+ * the original body is calcHitDmgBody and calcHitDmg wraps it. */
+extern void xmodHitAdjust(BattleUnit *user, TgtCmd *cmd, CalcHitInfo *hit);
+static int calcHitDmgBody(BattleUnit *user, TgtCmd *cmd, CalcHitInfo *hit);
+
+int calcHitDmg(BattleUnit *user, TgtCmd *cmd, CalcHitInfo *hit)
+{
+    int r = calcHitDmgBody(user, cmd, hit);
+
+    xmodHitAdjust(user, cmd, hit);
+    return r;
+}
+#define calcHitDmg calcHitDmgBody
+#define XMOD_CALC_HIT_DMG_RENAMED
+#endif
 int calcHitDmg(BattleUnit *user, TgtCmd *cmd, CalcHitInfo *hit)
 {
     int r;
@@ -1766,6 +1782,9 @@ int calcHitDmg(BattleUnit *user, TgtCmd *cmd, CalcHitInfo *hit)
     }
     return 1;
 }
+#ifdef XMOD_CALC_HIT_DMG_RENAMED
+#undef calcHitDmg
+#endif
 
 /* calcHitParaGet (defined below): the attacker's hit rate. */
 int calcHitParaGet(BattleUnit *unit);
@@ -4324,6 +4343,9 @@ void calcResultSub(BattleUnit *unit, CalcReward *total, int memberCount, CalcRes
  * unit in results. Party members who sat out get three quarters of the
  * experience and no other points. Returns the number of living units.
  */
+#ifdef XENO_PC
+extern void xmodRewardsApply(void);
+#endif
 int calcResult(int *results)
 {
     CalcScratchUnit fakeUnit;
@@ -4349,6 +4371,9 @@ int calcResult(int *results)
     signed char lvBefore;
     short hpBefore;
     short epBefore;
+#ifdef XENO_PC
+    xmodRewardsApply(); /* xmod/ov01/battle_rules.c: difficulty and bonus multipliers */
+#endif
     monsGain = monsGainPtrGet();
     unitCount = unitTblGet(0, &units);
     aliveCount = 0;

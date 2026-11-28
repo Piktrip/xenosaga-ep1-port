@@ -891,6 +891,26 @@ static void MCamExec_SetParams(void)
     QuadwordCopyXyzT0(&sysCam->position, &camParams.coord[0]);
     QuadwordCopyXyzT0(&sysCam->rotation, rotation);
     sysCam->fov = camParams.perspectiveStart;
+#ifdef XENO_PC
+    {
+        /* XENO_PC_LOG_CAM=1: the battle camera's points each frame */
+        extern char *getenv(const char *);
+        extern void pc_log(const char *, ...);
+        extern unsigned int FrameCount;
+        static int on = -1, n;
+
+        if (on < 0)
+            on = getenv("XENO_PC_LOG_CAM") != 0;
+        if (on && n++ < 20000)
+            pc_log("cam f%u eye (%.1f %.1f %.1f) tgt (%.1f %.1f %.1f) base0 (%.1f %.1f %.1f) modes %d/%d parts %d/%d off %d/%d fov %.3f",
+                   FrameCount, camParams.coord[0].x, camParams.coord[0].y, camParams.coord[0].z,
+                   camParams.coord[1].x, camParams.coord[1].y, camParams.coord[1].z,
+                   camParams.baseCoord[0].x, camParams.baseCoord[0].y, camParams.baseCoord[0].z,
+                   camParams.point[0].mode, camParams.point[1].mode,
+                   camParams.point[0].partSelector, camParams.point[1].partSelector,
+                   camParams.point[0].coordOffset.mode, camParams.point[1].coordOffset.mode, sysCam->fov);
+    }
+#endif
 }
 
 /*

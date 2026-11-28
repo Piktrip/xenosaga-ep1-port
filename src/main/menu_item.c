@@ -713,6 +713,15 @@ int MenuItemUseCheck(s16 itemId)
  */
 void MenuItemPasMain(void)
 {
+#ifdef XENO_PC
+    /* the retail table holds the strings' PS2 addresses */
+    extern const char itemsText[], characterWeaponsText[], characterAccessoriesText[],
+        characterAmmoText[], agwsWeaponsText[], agwsAccessoriesText[], agwsAmmoText[], segmentFileText[];
+    static const char *msg00[MENU_ITEM_PAS_MESSAGE_COUNT] = {
+        itemsText, MenuItemInfoLabelsText, characterWeaponsText, characterAccessoriesText,
+        characterAmmoText, agwsWeaponsText, agwsAccessoriesText, agwsAmmoText, segmentFileText,
+    };
+#else
     static const char *msg00[MENU_ITEM_PAS_MESSAGE_COUNT] = {
         (const char *)0x004DAAB8,
         (const char *)0x004C4E70,
@@ -724,6 +733,7 @@ void MenuItemPasMain(void)
         (const char *)0x004C4DF0,
         (const char *)0x004C4DE0,
     };
+#endif
     MenuItemPasWork *pas = MenuItemPas;
     short tabTarget[MENU_ITEM_PAS_MESSAGE_COUNT];
     short slideTarget;

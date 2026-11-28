@@ -5,11 +5,60 @@
 #include "ssd/ssd_mem.h"
 #include "ssd/ssd_seq.h"
 #include "ssd/ssd_wave.h"
+#ifdef XENO_PC
+#include "ssd/ssd_data.h"
+#endif
 
 void SsdInitMusicTrackRec(SsdSequence *sequence);
 int SsdGetSeqWorkSize(SsdMusicData *data);
 int SsdCheckMidiChannel(SsdSequence *sequence);
 void SsdSetDataAddress(SsdSequence *sequence);
+
+#ifdef XENO_PC
+/* Optional replacement music (pc/src/pc_audio_mods.c): a replaced sequence
+ * runs with every track muted and drives the replacement's playback. */
+int pc_music_added(int sequence_id, const void *data);
+int pc_music_replaced(int sequence_id);
+void pc_music_start(int sequence_id);
+void pc_music_disposed(int sequence_id);
+void pc_music_state(int sequence_id, int playing, int volume_q15);
+static int pc_adding_effect;
+
+static void SsdPcMuteTracks(SsdSequence *sequence)
+{
+    SsdTrack *track = sequence->tracks;
+    int i;
+
+    for (i = 0; i < sequence->track_count; i++, track++) {
+        track->attributes |= SSD_TRACK_MUTED;
+        if (track->flags != 0 && !(track->flags & SSD_TRACK_MUTED)) {
+            track->flags |= SSD_TRACK_MUTED;
+            if (track->channel != 0)
+                SsdCutoffChannel(track->channel);
+        }
+    }
+}
+
+/* Called every output block on the IOP thread: keeps replaced sequences muted
+ * and passes their play state and volume (master ramp x output volume). */
+void SsdPcMusicPoll(void)
+{
+    SsdSequence *sequence;
+
+    for (sequence = SsdWork.sequences; sequence != 0; sequence = sequence->next) {
+        int master, output;
+
+        if (sequence->is_effect || !pc_music_replaced(sequence->sequence_id))
+            continue;
+        SsdPcMuteTracks(sequence);
+        master = sequence->master_volume.current.value >> 16;
+        master = master < 0 ? 0 : master > 127 ? 127 : master;
+        output = sequence->output_volume > 127 ? 127 : sequence->output_volume;
+        pc_music_state(sequence->sequence_id, (sequence->flags & SSD_SEQUENCE_PLAYING) != 0,
+                       SsdVolumeTable[master] * SsdVolumeTable[output] * 32768 / (127 * 127));
+    }
+}
+#endif
 
 /* Adds a sequence from data and starts it at volume over fade. Returns the sequence id or an error code. */
 int SsdPlaySequence(void *data, int volume, int fade)
@@ -24,7 +73,15 @@ int SsdPlaySequence(void *data, int volume, int fade)
 /* Adds a sequence as a sound effect, at the effect volume. Returns the sequence id or an error code. */
 int SsdAddSeqEffectData(struct SsdMusicData *data)
 {
+#ifdef XENO_PC
+    int sequenceId;
+
+    pc_adding_effect = 1;
+    sequenceId = SsdAddSequenceData(data);
+    pc_adding_effect = 0;
+#else
     int sequenceId = SsdAddSequenceData(data);
+#endif
     if (sequenceId >= 0) {
         SsdSequence *sequence = SsdGetSequencePtr(sequenceId);
         sequence->output_volume = SsdWork.effect_volume;
@@ -104,6 +161,10 @@ int SsdAddSequenceData(SsdMusicData *data)
     sequence->signal = 0;
     sequence->unmodeled_c0 = 0;
     SsdLinkSequence(sequence);
+#ifdef XENO_PC
+    if (!pc_adding_effect && pc_music_added(sequenceId, source))
+        SsdPcMuteTracks(sequence);
+#endif
     return sequenceId;
 }
 
@@ -127,6 +188,9 @@ int SsdDisposeSequence(int sequenceId)
     }
     SsdUnlinkSequence(sequence);
     SsdDisposeSequenceBuffer(sequence);
+#ifdef XENO_PC
+    pc_music_disposed(sequenceId);
+#endif
     return 0;
 }
 
@@ -166,6 +230,9 @@ void SsdStartSequence(int sequenceId, int volume, int fade)
     sequence->master_volume.current.value = 0;
     sequence->flags |= SSD_SEQUENCE_STOPPED;
     SsdSetSeqMasterVolume(sequenceId, volume, fade);
+#ifdef XENO_PC
+    pc_music_start(sequenceId);
+#endif
 }
 
 /* Ramps a sequence's master volume to volume over fade. */

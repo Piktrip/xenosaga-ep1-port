@@ -2,6 +2,9 @@
 #include "main/e_message.h"
 #include "main/end_print.h"
 #include "main/xgl_font.h"
+#ifdef XENO_PC
+extern int pc_buttons_icon_code(int icon); /* pc/src/pc_buttons.c */
+#endif
 
 /* Message string bytes: 1..25 start a font command (xglFontGetSPcodeSize
  * gives its argument bytes), 30 is followed by an icon id, 31 ends a page
@@ -422,6 +425,21 @@ void eMessageDrawType01(EMessageParam *message)
                 }
             } else if ((signed char)code == EMESSAGE_CODE_ICON) {
                 text++;
+#ifdef XENO_PC
+                /* button icons as the controller layout's font glyphs
+                 * (pc/src/pc_buttons.c), in the place of the icon's space */
+                if (pc_buttons_icon_code((unsigned char)*text)) {
+                    int euc = pc_buttons_icon_code((unsigned char)*text);
+
+                    *output++ = EMESSAGE_FONT_CMD_WIDTH;
+                    *output++ = 0;
+                    *output++ = (char)(euc >> 8);
+                    *output++ = (char)euc;
+                    *output++ = EMESSAGE_FONT_CMD_WIDTH;
+                    *output++ = font_style;
+                    x_offset += EMESSAGE_ICON_ADVANCE;
+                } else
+#endif
                 if (msg_spr_count < EMESSAGE_SPRITE_COUNT) {
                     unsigned short icon_ids[4] = {513, 512, 514, 515};
                     unsigned char icon_text[3] = {161, 161, 0};

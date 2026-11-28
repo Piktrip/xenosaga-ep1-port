@@ -2231,7 +2231,16 @@ int cmdCamLock(void)
      * second argument register is not loaded, so the callee is called
      * through the one-argument type.
      */
+#ifdef XENO_PC
+    /* On the PS2 a1 holds camMode here (set in the delay slot of the
+     * camMode < 0 branch), so the point read is camMode. On the PC the
+     * missing argument was stack garbage: the lock went to (0,0,0) and the
+     * attack close-ups looked at the floor edge-on from the origin (the
+     * screen black below the horizon). */
+    MCamGetCurrentCoord(&v, camMode);
+#else
     ((Vector4 *(*)(Vector4 *))MCamGetCurrentCoord)(&v);
+#endif
     cam = (McamLockView *)mcamPtrGet();
     cam->lockPosition.x = v.x;
     cam->unitTrackMode = 0;

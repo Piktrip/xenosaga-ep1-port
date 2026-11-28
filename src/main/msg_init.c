@@ -202,6 +202,21 @@ void MSG_print2(void *window, const char *text, int length)
         MSG_convert(message, MSG_TEXT_MAX, text, length);
     }
     MSG_queuePush(&context->queue, message, MSG_TEXT_MAX, -1);
+#ifdef XENO_PC
+    {   /* XENO_PC_TIMING_LOG: the text as printed, '|' for newlines and codes */
+        extern int pc_timing_log_on(void);
+        extern void pc_log(const char *, ...);
+        char t[96];
+        int i, n = 0;
+
+        if (pc_timing_log_on()) {
+            for (i = 0; i < length && n < 90; i++)
+                t[n++] = (text[i] >= 0x20 && text[i] < 0x7f) ? text[i] : '|';
+            t[n] = 0;
+            pc_log("msg: %s", t);
+        }
+    }
+#endif
 }
 
 void MSG_send(void)
@@ -1263,7 +1278,11 @@ unsigned int MSG_convert(unsigned char *destination, int capacity, const char *t
                             {
                                 char *(*handler)(char *, int, const Mif2Argument *) = entry->handler;
                                 unsigned int address = (unsigned int)handler;
+#ifdef XENO_PC
+                                if (PC_IS_CODE_ADDRESS(address))
+#else
                                 if (address - 0x1F0000U <= 0x1E0FFFFU && !(address & 3))
+#endif
                                     output = (unsigned char *)handler((char *)output, argc, args);
                             }
                             if (!token)

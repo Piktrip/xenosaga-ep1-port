@@ -350,7 +350,13 @@ extern const char mailMoneyUnitText[];
 extern const char mailSentenceEndText[];
 extern const char mailEmptyText[];
 extern const char mailNewlineText[];
+#ifdef XENO_PC
+/* The definition takes a 64-bit first argument: one register on the PS2,
+ * two stack words on i386. */
+extern char *MenuNumberTextGet(long long value, int width, int flags);
+#else
 extern char *MenuNumberTextGet(int value, int width, int flags);
+#endif
 extern const struct UmnMailCaptionA mailInfoCaptionTexts;
 extern const struct UmnMailCaptionB mailMenuHelpTexts;
 extern const struct UmnMailCaptionC mailReplyCaptionTexts;

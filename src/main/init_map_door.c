@@ -53,6 +53,16 @@ enum DoorMotion {
 #define DOOR_AUTO_HOLD_FRAMES 0x10      /* frames an auto door stays open after the player leaves */
 #define DOOR_HALF_AUTO_HOLD_FRAMES 0xC
 
+#ifdef XENO_PC
+/* CheckDoorPos writes a whole 16-byte position. The PS2 frames had spare
+ * slots after a one-word local; on the PC the extra 12 bytes overwrote the
+ * return address (the door's w = 1.0f, a crash at 0x3f800000 by the
+ * ST0240 door). */
+#define DOOR_POSITION_LOCAL Vector4 position
+#else
+#define DOOR_POSITION_LOCAL int position
+#endif
+
 extern DoorUnit MapUnit[MAP_UNIT_COUNT];
 extern DoorGameLoopState GameLoopState;
 int printf(const char *, ...);
@@ -309,7 +319,7 @@ void DoubleDoorFunc(void)
  */
 void AutoDoorStanbyFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     DoorParams *params;
     DoorModel *model;
 
@@ -318,7 +328,11 @@ void AutoDoorStanbyFunc(DoorUnit *door)
     model->x = door->x;
     model->y = door->y;
     model->z = door->z;
+#ifdef XENO_PC
+    if (CheckDoorDist(door) < params->trigger_distance) {   /* $a0 still held door on the PS2 */
+#else
     if (CheckDoorDist() < params->trigger_distance) {
+#endif
         door->open_phase = DOOR_PHASE_OPENING;
         if (xglSoundEffectCheckID(params->move_sound_channel, door->sound_channel + 1) != 0) {
             xglSoundEffectStopID(params->move_sound_channel, door->sound_channel + 1);
@@ -331,7 +345,7 @@ void AutoDoorStanbyFunc(DoorUnit *door)
 /* Runs the opening motion: open_timer counts up each frame until it reaches open_limit, then the door is open. */
 void AutoDoorOpenOpeFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     DoorParams *params;
 
     params = &door->params;
@@ -434,7 +448,7 @@ const char doorCloseFormat[24] = "id=%d DoorClose\n";
 /* Starts opening an event door once its event_signal is 1, printing the open message when printflg is set. */
 void EventDoorStanbyFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     signed char event_signal;
     DoorParams *params;
     DoorModel *model;
@@ -461,7 +475,7 @@ void EventDoorStanbyFunc(DoorUnit *door)
 /* Runs the opening motion of an event door: open_timer counts up until it reaches open_limit. */
 void EventDoorOpenOpeFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     DoorParams *params;
 
     params = &door->params;
@@ -480,7 +494,7 @@ void EventDoorOpenOpeFunc(DoorUnit *door)
  */
 void EventDoorOpenNowFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     DoorParams *params;
 
     params = &door->params;
@@ -503,7 +517,7 @@ void EventDoorOpenNowFunc(DoorUnit *door)
 /* Runs the closing motion of an event door: open_timer counts down and the door is closed at 0. */
 void EventDoorCloseOpeFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     DoorParams *params = &door->params;
 
     door->open_timer = (short) door->open_timer - 1;
@@ -521,7 +535,7 @@ void EventDoorCloseOpeFunc(DoorUnit *door)
  */
 void MjDoorStanbyFunc(DoorUnit *door)
 {
-    int position;
+    DOOR_POSITION_LOCAL;
     DoorParams *params;
     DoorModel *model;
 
@@ -530,7 +544,11 @@ void MjDoorStanbyFunc(DoorUnit *door)
     model->x = door->x;
     model->y = door->y;
     model->z = door->z;
+#ifdef XENO_PC
+    if (CheckDoorDist(door) < params->trigger_distance && CheckDoorSwitch(door) != 0) {   /* $a0 = door */
+#else
     if (CheckDoorDist() < params->trigger_distance && CheckDoorSwitch(door) != 0) {
+#endif
         door->open_phase = DOOR_PHASE_OPENING;
         if (xglSoundEffectCheckID(params->move_sound_channel, door->sound_channel + 1) != 0) {
             xglSoundEffectStopID(params->move_sound_channel, door->sound_channel + 1);

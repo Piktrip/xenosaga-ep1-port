@@ -1119,7 +1119,13 @@ int MenuCharEquipCalcPointGet(int chrNo);
 void WindowDXFlagChange(void *window, int flag);
 char *MenuCharNameGet(int chrNo);
 char *MenuParaNameGet(int statIndex);
+#ifdef XENO_PC
+/* The definition takes a 64-bit first argument: one register on the PS2,
+ * two stack words on i386. */
+char *MenuNumberTextGet(long long value, int width, int mode);
+#else
 char *MenuNumberTextGet(int value, int width, int mode);
+#endif
 int MenuSortGet(int listIndex, int entryIndex);
 int strcmp(const char *first, const char *second);
 /* main/menu_tag.c: the caption string of one window kind. */

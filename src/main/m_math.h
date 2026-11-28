@@ -36,7 +36,11 @@ extern const float radians_to_degrees_integer;
 
 float MMathMakeRandom(void);
 float MMathMakeRandom2PI(void);
+#ifdef XENO_PC
+float MMathCalcDir(const Vector4 *from, const Vector4 *to);
+#else
 void MMathCalcDir(const Vector4 *from, const Vector4 *to);
+#endif
 extern float MMathCalcRotNear(float first, float second);
 extern float fmodf(float value, float modulus);
 float MMathCalcRotFar(float first, float second);

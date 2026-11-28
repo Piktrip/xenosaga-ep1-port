@@ -123,6 +123,15 @@ void Java_xeno_Sound_streamPlay__IIII(JThread *thread,
     path_end[7] = 'v';
     path_end[8] = 'd';
 
+#ifdef XENO_PC
+    {
+        extern int pc_timing_log_on(void);
+        extern void pc_log(const char *, ...);
+        if (pc_timing_log_on())
+            pc_log("stream: %s (%s)", path, quotient == 0 ? "mono" : "stereo");
+    }
+#endif
+
     if (quotient == 0) {
         path_end[9] = 'm';
         path_end[10] = '\0';

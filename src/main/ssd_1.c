@@ -225,9 +225,20 @@ int SsdCheckWaveData(int wave)
  * Returns the SPU DMA busy bit of RssdWork. With wait set, processes pending
  * SIF requests until the bit clears.
  */
+#ifdef XENO_PC
+/* The busy bit is cleared by the RPC server thread when the IOP reports the
+ * DMA done; on the PS2 that thread preempts the caller's polling loop, here
+ * threads switch only in kernel calls, so each poll yields first. */
+extern void pc_kernel_yield(void);
+#endif
+
 int SsdSpuDmaCompleted(int wait)
 {
+#ifdef XENO_PC
+    int busy = (pc_kernel_yield(), (RssdWork.flags >> RSSD_FLAG_SPU_DMA_SHIFT) & 1);
+#else
     int busy = (RssdWork.flags >> RSSD_FLAG_SPU_DMA_SHIFT) & 1;
+#endif
 
     if (wait) {
         while (busy) {

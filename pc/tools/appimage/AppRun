@@ -1,0 +1,100 @@
+#!/bin/bash
+# Xenosaga Episode I PC port launcher. Brings its own 32-bit runtime (glibc,
+# SDL, X11/Wayland/Pulse client libraries) and its own ffmpeg; only the
+# graphics driver comes from the system. The game data comes from your own
+# disc image, which is never part of this file.
+#
+#   Xenosaga-PC.AppImage [/path/to/disc.iso]
+#
+# It opens the settings launcher (pc/launcher), which remembers the disc and
+# the settings in ~/.config/xenosaga-pc/launcher.ini. Saves, the files copied
+# from the disc and logs live in ~/.local/share/xenosaga-pc; mods in a "mods"
+# folder next to the AppImage (Original/ and Replacements/, see its README).
+
+HERE="$(dirname "$(readlink -f "$0")")"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/xenosaga-pc"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/xenosaga-pc"
+mkdir -p "$DATA/game" "$CONF"
+
+fail() {
+    echo "xenosaga-pc: $*" >&2
+    command -v zenity >/dev/null 2>&1 && zenity --error --no-wrap --text="$*" 2>/dev/null
+    exit 1
+}
+
+# The disc image is chosen (and remembered) in the launcher; one given on
+# the command line, in XENO_ISO, or by the older shell launcher is passed on.
+if [ -z "$1" ] || [ ! -f "$1" ]; then
+    old="${XENO_ISO:-}"
+    [ -z "$old" ] && [ ! -f "$CONF/launcher.ini" ] && old="$(cat "$CONF/disc-path" 2>/dev/null)"
+    [ -n "$old" ] && [ -f "$old" ] && set -- "$old" "$@"
+fi
+
+# An entry in the desktop's application menu ("Xenosaga Episode I"), pointing
+# at this AppImage wherever it is now.
+if [ -n "$APPIMAGE" ]; then
+    apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+    mkdir -p "$apps" "$icons"
+    cp -f "$HERE/xenosaga-pc.png" "$icons/xenosaga-pc.png" 2>/dev/null
+    want="Exec=\"$APPIMAGE\""
+    if ! grep -qxF "$want" "$apps/xenosaga-pc.desktop" 2>/dev/null; then
+        printf '[Desktop Entry]\nType=Application\nName=Xenosaga Episode I\nComment=PC port\n%s\nIcon=xenosaga-pc\nCategories=Game;\nTerminal=false\n' "$want" \
+            > "$apps/xenosaga-pc.desktop"
+        command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" 2>/dev/null
+    fi
+fi
+
+# mods/ next to the AppImage (or in $DATA when that folder is read-only):
+# the launcher makes Original/ (its conversions of the disc's movies and
+# music) and Replacements/ (your files) in it.
+MODS="$DATA/mods"
+if [ -n "$APPIMAGE" ] && [ -w "$(dirname "$APPIMAGE")" ]; then
+    MODS="$(dirname "$APPIMAGE")/mods"
+fi
+export XENO_PC_MODS_DIR="${XENO_PC_MODS_DIR:-$MODS}"
+mkdir -p "$XENO_PC_MODS_DIR"
+export XENO_PC_DATA_DIR="$DATA" XENO_LAUNCHER_CONFIG_DIR="$CONF"
+export XENO_FFMPEG="$HERE/usr/libexec/xenosaga-pc/ffmpeg"
+
+# Bug reports: lines written to this file act in the running game, e.g.
+#   echo "record scene 150" >> ~/.local/share/xenosaga-pc/control
+# records 150 frames to ~/.local/share/xenosaga-pc/scene.gif (a GS replay);
+# "shot name" saves the shown frame as name.ppm.
+export XENO_PC_CONTROL="${XENO_PC_CONTROL:-$DATA/control}"
+: >> "$XENO_PC_CONTROL"
+
+export PATH="$HERE/usr/libexec/xenosaga-pc:$PATH"     # bundled ffmpeg/ffprobe first (texture movies need its ipu decoder)
+# X11 (XWayland on Wayland desktops) gives a decorated, resizable window
+# without libdecor; PulseAudio is served by PipeWire on current desktops.
+export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-x11}" SDL_VIDEO_DRIVER="${SDL_VIDEO_DRIVER:-${SDL_VIDEODRIVER:-x11}}"
+export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-pulseaudio}" SDL_AUDIO_DRIVER="${SDL_AUDIO_DRIVER:-${SDL_AUDIODRIVER:-pulseaudio}}"
+
+# NVIDIA laptops (hybrid graphics): render on the NVIDIA GPU through PRIME
+# offload. The OpenGL renderer needs the 32-bit NVIDIA GL library (on
+# Pop!_OS/Ubuntu: the libnvidia-gl-<version>:i386 package, which Steam also
+# pulls in); without it the game falls back to the software renderer, and the
+# launcher says so under its Renderer choice.
+if [ -e /proc/driver/nvidia/version ]; then
+    export __NV_PRIME_RENDER_OFFLOAD="${__NV_PRIME_RENDER_OFFLOAD:-1}"
+    export __GLX_VENDOR_LIBRARY_NAME="${__GLX_VENDOR_LIBRARY_NAME:-nvidia}"
+    found=
+    for d in /usr/lib/i386-linux-gnu /usr/lib32 /usr/lib/i386-linux-gnu/nvidia; do
+        [ -e "$d/libGLX_nvidia.so.0" ] && found=1
+    done
+    if [ -z "$found" ]; then
+        nv="$(awk 'NR==1{for(i=1;i<=NF;i++) if($i~/^[0-9]+\.[0-9]+/){split($i,a,".");print a[1];exit}}' /proc/driver/nvidia/version)"
+        export XENO_LAUNCHER_NOTE="The 32-bit NVIDIA OpenGL driver is missing, so OpenGL falls back to Software. Install it with: sudo apt install libnvidia-gl-${nv}:i386"
+        echo "xenosaga-pc: $XENO_LAUNCHER_NOTE" >&2
+    fi
+fi
+
+# The launcher (settings, first-run conversion) starts the game itself with
+# the chosen settings. XENO_PC_NO_LAUNCHER=1 starts straight away with the
+# saved ones when there is nothing to set up.
+auto=
+[ -n "$XENO_PC_NO_LAUNCHER" ] && auto=--auto
+LD32=("$HERE/lib32/ld-linux.so.2" --library-path "$HERE/lib32")
+cd "$DATA" || fail "cannot enter $DATA"
+"${LD32[@]}" "$HERE/usr/bin/xenosaga-launcher" $auto "$@" -- "${LD32[@]}" "$HERE/usr/bin/xenosaga" 2>&1 | tee "$DATA/last-run.log"
+exit "${PIPESTATUS[0]}"

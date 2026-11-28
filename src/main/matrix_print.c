@@ -517,8 +517,18 @@ void MATRIX_toQuat4(const float matrix[16], float quaternion[4])
  */
 void QUAT_toAxis(const float quaternion[4], float axisAngle[4])
 {
+#ifndef XENO_PC
     extern unsigned long long acos(double value);
     extern double fptodp(float value);
+#else
+    /* PC: the EE soft-double ABI makes double and u64 interchangeable here. */
+#undef acos
+#undef fptodp
+#define acos pc_soft_acos_d2b
+#define fptodp pc_soft_fptodp_d
+    extern unsigned long long acos(double value);
+    extern double fptodp(float value);
+#endif
     extern float dptofp(unsigned long long value);
     const float quatAxisEpsilon = 0.000001f;
     double cosine = fptodp(quaternion[3]);
@@ -602,8 +612,17 @@ void QUAT_interpS(float firstWeight, float secondWeight,
                   Vector4 *destination, const Vector4 *first,
                   const Vector4 *second)
 {
+#ifndef XENO_PC
     extern unsigned long long acos(unsigned long long value);
     extern unsigned long long fptodp(float value);
+#else
+#undef acos
+#undef fptodp
+#define acos pc_soft_acos_b2b
+#define fptodp pc_soft_fptodp_b
+    extern unsigned long long acos(unsigned long long value);
+    extern unsigned long long fptodp(float value);
+#endif
     extern float dptofp(unsigned long long value);
     const float quatInterpThreshold = 0.000001f;
     float firstX = first->x;

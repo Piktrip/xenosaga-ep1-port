@@ -819,7 +819,12 @@ short _sefBattleMode = 0;
 
 /* Arctangent table at 0x0040FAC0 (0x1004 bytes), addressed through the
  * 0x20000000 alias of that address. */
+#ifdef XENO_PC
+extern float sefAtanTbl[1025];
+static float *atanTbl_0 = sefAtanTbl;
+#else
 static float *atanTbl_0 = (float *)0x2040FAC0u;
+#endif
 
 static int revEft_3[10] = {0x0b03, 0x0b04, 0x0afd, 0x0b07, 0x0b05, 0x0b32, 0x0b31, 0x0afb, 0x0afe, 0x0b06};
 
@@ -1653,6 +1658,16 @@ void sefGetNullPosition(Vector4 *position, Actor *actor, unsigned int index,
         joint = ACT_jointGetAccessories(actor, index + 8);
         matrices = actor->jointMatrices;
         if (joint < 0 || matrices == 0) {
+#ifdef XENO_PC
+            {
+                extern char *getenv(const char *);
+                extern void pc_log(const char *, ...);
+                static int n;
+
+                if (getenv("XENO_PC_LOG_CAM") && n++ < 200)
+                    pc_log("sefGetNullPosition: actor %p null %u: joint %d matrices %p -> fallback y=20", (void *)actor, index, joint, (void *)matrices);
+            }
+#endif
             position->y = 20.0f;
         } else {
             QuadwordCopyT0(position, (joint << 6) + (int)matrices + 48);

@@ -193,6 +193,20 @@ void PLAY_ctrl(void)
             }
         } else {
             play->currentTime = play->currentTime + play->frameStep;
+#ifdef XENO_PC
+            {   /* XENO_PC_PLAY_LOG: the time chart clock against the vsync count */
+                extern char *getenv(const char *);
+                extern unsigned int pc_vsync_counter(void);
+                extern void pc_log(const char *, ...);
+                static int on = -1, n;
+
+                if (on < 0)
+                    on = getenv("XENO_PC_PLAY_LOG") != 0;
+                if (on && n++ % 30 == 0)
+                    pc_log("play: step %.6f time %.3f vsync %u", (double)play->frameStep,
+                           (double)play->currentTime, pc_vsync_counter());
+            }
+#endif
         }
 
         /* Wrap or clamp the time at the end, then at the start. */

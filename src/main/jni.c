@@ -202,7 +202,11 @@ void JNI_callMethod(SceneVm *vm, JavaMethod *method, SceneObject *arguments,
         flags = thread->flags;
     }
     if (flags & JTHREAD_FLAG_CALL_RUNNING) {
+#ifdef XENO_PC
+        ((void (*)(JThread *))JTHREAD_waitFor)(thread);    /* the PS2 call relied on $a0 still holding vm */
+#else
         JTHREAD_waitFor();
+#endif
         flags = thread->flags;
         if (flags & JTHREAD_FLAG_CALL_RUNNING)
             return;

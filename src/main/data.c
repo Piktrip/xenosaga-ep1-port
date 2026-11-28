@@ -109,10 +109,18 @@ int dataAccBoxChk(int accessory_id)
     return dataBoxChk(ITEM_CATEGORY_ACCESSORY, accessory_id);
 }
 
+#ifdef XENO_PC
+/* Callers use the count the PS2 left in $v0 from dataBoxInc: return it. */
+int dataAccBoxInc(int accessory_id)
+{
+    return dataBoxInc(ITEM_CATEGORY_ACCESSORY, accessory_id);
+}
+#else
 void dataAccBoxInc(int accessory_id)
 {
     dataBoxInc(ITEM_CATEGORY_ACCESSORY, accessory_id);
 }
+#endif
 
 void dataAccBoxDec(int accessory_id)
 {
@@ -124,10 +132,17 @@ int dataEvtBoxChk(int event_id)
     return dataBoxChk(ITEM_CATEGORY_EVENT, event_id);
 }
 
+#ifdef XENO_PC
+int dataEvtBoxInc(int event_id)
+{
+    return dataBoxInc(ITEM_CATEGORY_EVENT, event_id);
+}
+#else
 void dataEvtBoxInc(int event_id)
 {
     dataBoxInc(ITEM_CATEGORY_EVENT, event_id);
 }
+#endif
 
 void dataEvtBoxDec(int event_id)
 {

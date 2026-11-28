@@ -484,3 +484,118 @@ void Intermission(int chapter)
     copyframe();
     xglSleep();
 }
+
+#ifdef XENO_PC
+/*
+ * PC battle-lost menu (called from GameModeCfMain instead of leaving for
+ * GameOver): the game-over picture and stream, then Retry Battle / Open Menu
+ * / Load Save / Return to Title Screen. The picture is staged in the free
+ * resource area like Intermission's, so the field state saved before the
+ * battle survives. Returns the chosen GAME_OVER_CHOICE_* row.
+ */
+#define GAME_OVER_CHOICE_COUNT 4
+#define GAME_OVER_CHOICE_X 236
+#define GAME_OVER_CHOICE_Y 300
+#define GAME_OVER_CHOICE_ROW 22
+
+static const char *const gameOverChoiceText[GAME_OVER_CHOICE_COUNT] = {
+    "Retry Battle", "Open Menu", "Load Save", "Return to Title Screen",
+};
+
+extern void xglFontPrintDirect(const char *text);
+extern void xglFontFlush(void);
+
+/* The movie caption style with narrow characters (as the Event Theatre list
+ * uses): {reset}{shadow, 2 px dark}{style 3}{line height 13}{char width 7}{spacing 0,0} */
+static const char pcTextStyle[] =
+    "\013\015\002\016\002\002\001\001\001\031\003\025\002\001\015\025\002\002\007\025\003\003\000\000";
+
+/* Prints text at x, y: the style record sets the proportional caption font,
+ * the text record after it draws white glyphs with a dark edge. color is
+ * unused: the font's color code (FONT_OP_COLOR) draws the glyphs black in
+ * this port, so the selected row is marked with ">" instead. */
+static void pcText(int x, int y, int color, const char *text)
+{
+    (void)color;
+    xglFontPrint(x, y - 8, 0x00ffffff, pcTextStyle);   /* top depth: the Z buffer may hold the field */
+    xglFontPrintDirect(text);
+}
+
+int GameOverChoice(void)
+{
+    JpegDecodeRequest jpeg;
+    u32 framebuffer;
+    u32 jpeg_source;
+    int alpha;
+    int choice = 0;
+    int i;
+
+    copyframe();
+    framebuffer = GameResourceGetFreeAddr();
+    jpeg_source = framebuffer + INTERMISSION_LOAD_OFFSET;
+    xglCdReadFile(GameOverImagePath, (void *)jpeg_source, 0, 1);
+    memset(&jpeg, 0, sizeof(jpeg));
+    jpeg.source = jpeg_source;
+    jpeg.destination = framebuffer;
+    xglJpegDecode(&jpeg);
+    xglSoundStreamOpenVagStereoParam(0, GameOverStreamPath, GAME_OVER_STREAM_PITCH, GAME_OVER_STREAM_VOLUME);
+    xglRenderDrawFlipPk(xglPacketGetCurrent());
+    xglSleep();
+
+    alpha = GAME_OVER_FADE_COVER;
+    for (;;) {
+        unsigned short repeat = PadData.mappedRepeat;
+        unsigned short pressed = PadData.half_2a;
+
+        DrawImage((void *)framebuffer);
+        if (alpha > 0) {
+            alpha -= GAME_OVER_FADE_IN_STEP;
+            DrawBack(alpha);
+        } else {
+            if (repeat & PAD_UP) {
+                choice = (choice + GAME_OVER_CHOICE_COUNT - 1) % GAME_OVER_CHOICE_COUNT;
+                xglSoundEffectNormalDirect(SE_CURSOR);
+            } else if (repeat & PAD_DOWN) {
+                choice = (choice + 1) % GAME_OVER_CHOICE_COUNT;
+                xglSoundEffectNormalDirect(SE_CURSOR);
+            }
+            for (i = 0; i < GAME_OVER_CHOICE_COUNT; i++) {
+                int y = GAME_OVER_CHOICE_Y + i * GAME_OVER_CHOICE_ROW;
+                int color = i == choice ? 0xFFE070 : 0xC0C0C0;
+
+                if (i == choice)
+                    pcText(GAME_OVER_CHOICE_X - 16, y, color, ">");
+                pcText(GAME_OVER_CHOICE_X, y, color, gameOverChoiceText[i]);
+            }
+            if (pressed & (PAD_CIRCLE | PAD_START)) {
+                xglSoundEffectNormalDirect(GAME_OVER_SE_DECIDE);
+                break;
+            }
+        }
+        xglSoundStreamMain();
+        xglFontFlush();     /* this loop runs outside the game loop's draw: the menu text needs its own flush */
+        xglSleep();
+    }
+
+    /* Fade the picture and the stream out together. */
+    alpha = GAME_OVER_FADE_OUT_START;
+    for (;;) {
+        DrawImage((void *)framebuffer);
+        TestEnv5.words[4] = GS_ALPHA(2, 0, 2, 1, alpha);
+        FlushCache(0);
+        sceVif1PkRef(xglPacketGetCurrent(), TestEnv5.words, 6, 0, 0, 0);
+        SsdSetVagStreamVolume(-1, (GAME_OVER_FADE_OUT_MAX - alpha) >> 1, 0);
+        xglSoundStreamMain();
+        xglSleep();
+        if (alpha >= GAME_OVER_FADE_OUT_MAX)
+            break;
+        alpha += GAME_OVER_FADE_OUT_STEP * 2;
+        if (alpha > GAME_OVER_FADE_OUT_MAX)
+            alpha = GAME_OVER_FADE_OUT_MAX;
+    }
+    xglSoundStreamStop(0);
+    copyframe();
+    xglSleep();
+    return choice;
+}
+#endif

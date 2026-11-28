@@ -346,6 +346,47 @@ static int queue_next(void)
                                          (CD_READ_CONTROL->queue_tail
                                           - CD_READ_CONTROL->queue_cursor) & CD_QUEUE_MASK);
     CD_READ_CONTROL->dispatch_state = CD_STATE_IDLE;
+#ifdef XENO_PC
+    /* A queued request whose file does not exist (xglCdReadFilePart -1)
+     * starts no read and calls nobody back, so the queue stalled and a
+     * caller counting its requests (the battle loader, dataFileLoadNB)
+     * waited forever: KOS-MOS's finisher queues a sound bank that is not on
+     * the disc. The PS2 code has the same hole; there the file was looked up
+     * at once (drive idle) and refused. Report it done and go on.
+     * XENO_PC_CDQ_OLD=1 keeps the original behaviour (for testing). */
+    {
+        extern char *getenv(const char *);
+        static int old = -1;
+
+        if (old < 0)
+            old = getenv("XENO_PC_CDQ_OLD") != 0;
+        if (old) {
+            if (CD_READ_CONTROL->queue_tail != CD_READ_CONTROL->queue_cursor) {
+                request = &CD_READ_CONTROL->requests[CD_READ_CONTROL->queue_cursor];
+                xglCdReadFilePart(request->name, request->buffer, 1,
+                                  request->completion_callback, request->offset,
+                                  request->length);
+                CD_READ_CONTROL->queue_cursor = (CD_READ_CONTROL->queue_cursor + 1) & CD_QUEUE_MASK;
+                return 0;
+            }
+            return 1;
+        }
+    }
+    while (CD_READ_CONTROL->queue_tail != CD_READ_CONTROL->queue_cursor) {
+        int started;
+
+        request = &CD_READ_CONTROL->requests[CD_READ_CONTROL->queue_cursor];
+        started = xglCdReadFilePart(request->name, request->buffer, 1,
+                                    request->completion_callback, request->offset,
+                                    request->length);
+        CD_READ_CONTROL->queue_cursor = (CD_READ_CONTROL->queue_cursor + 1) & CD_QUEUE_MASK;
+        if (started != -1)
+            return 0;
+        request->completion_callback(CD_EVENT_DONE,
+                                     (CD_READ_CONTROL->queue_tail - CD_READ_CONTROL->queue_cursor) & CD_QUEUE_MASK);
+    }
+    return 1;
+#else
     if (CD_READ_CONTROL->queue_tail != CD_READ_CONTROL->queue_cursor) {
         request = &CD_READ_CONTROL->requests[CD_READ_CONTROL->queue_cursor];
         xglCdReadFilePart(request->name, request->buffer, 1,
@@ -355,6 +396,7 @@ static int queue_next(void)
         return 0;
     }
     return 1;
+#endif
 }
 
 /*
@@ -947,6 +989,13 @@ int xglCdReadFilePart(const char *name, void *buffer, int mode,
         notify = xglCdDefaultCallback;
         break;
     }
+#ifdef XENO_PC
+    {   /* remembers where SMD music is read to, to name it (pc_audio_mods.c) */
+        extern void pc_audio_note_file(const char *path, const void *buffer);
+
+        pc_audio_note_file(name, buffer);
+    }
+#endif
     asynchronous = mode & 1;
     if (asynchronous != 0) {
         if (CD_READ_CONTROL->dispatch_state != CD_STATE_IDLE) {

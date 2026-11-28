@@ -2780,6 +2780,15 @@ void keyGideDisp(GrPacket *packet, int x, int y, int button);
 void menuKeyGuideHelp(GrPacket *packet, BattleUnit *unit, int key, int x, int y);
 void menuKeyGuideVal(GrPacket *packet, BattleUnit *unit, int key, int x, int y);
 
+#ifdef XENO_PC
+extern int pc_buttons_layout(void);                                    /* pc/src/pc_buttons.c */
+extern void xglFontPrint(int x, int y, int depth, const char *text);
+extern const char *pc_buttons_glyph_text(int button, int scale);
+/* the footer strip's L1 and R1 labels, in pixels from its ends */
+#define PC_FOOT_L 19
+#define PC_FOOT_R 20
+#endif
+
 /*
  * Draws the key guide of phase for unitTask: the button icons of the phase in
  * a row, then each guide line with its button (dimmed while keyCmdChk gives
@@ -2862,6 +2871,15 @@ void menuKeyGuideDisp(ObjectTask *guideTask, BattleUnit *unitTask, int phase)
         }
     }
     grOpenSpr(&packet);
+#ifdef XENO_PC
+    /* Xbox / Switch layout: the footer ("L1 < CHANGE   BOOST > R1") without
+     * its L1 and R1, which are drawn as the layout's shoulder glyphs */
+    if (pc_buttons_layout() != 0) {
+        menuStatSprite(&packet, 8 + PC_FOOT_L, 0x1A8, 0xB2 - PC_FOOT_L - PC_FOOT_R, 0xB, 0x4C + PC_FOOT_L, 0xAF);
+        xglFontPrint(10, 0x1A8 - 4, 0x00ffffff, pc_buttons_glyph_text(4, 12));      /* L1 */
+        xglFontPrint(8 + 0xB2 - PC_FOOT_R + 1, 0x1A8 - 4, 0x00ffffff, pc_buttons_glyph_text(5, 12)); /* R1 */
+    } else
+#endif
     menuStatSprite(&packet, 8, 0x1A8, 0xB2, 0xB, 0x4C, 0xAF);
     grCloseSpr();
     grPacketSend(&packet);
@@ -2887,6 +2905,39 @@ static UvTblEntry uvTbl[8];
  */
 void keyGideDisp(GrPacket *packet, int x, int y, int button)
 {
+#ifdef XENO_PC
+    /* Xbox / Switch layout: the font's button glyph instead of the sheet's
+     * PlayStation icon (uvTbl: Square, Triangle, Cross, Circle; +4 dimmed) */
+    if (pc_buttons_layout() != 0) {
+        static const unsigned char sym[4][2] = { { 0xA2, 0xA2 }, { 0xA2, 0xA4 }, { 0xA1, 0xDF }, { 0xA1, 0xFB } };
+        unsigned char text[20];
+        int n = 0, b = (button - 1) & 3;
+
+        /* the blue tile behind it: the Square icon's (its small inner square
+         * is hidden by the glyph), dimmed with the line */
+        grOpenSpr(packet);
+        menuStatSprite(packet, x, y, uvTbl[button > 4 ? 4 : 0].width, uvTbl[button > 4 ? 4 : 0].height,
+                       uvTbl[button > 4 ? 4 : 0].srcX, uvTbl[button > 4 ? 4 : 0].srcY);
+        grCloseSpr();
+        text[n++] = 0x0B;                       /* reset style */
+        text[n++] = 0x19;
+        text[n++] = 0x00;                       /* fixed width */
+        text[n++] = 0x0D;
+        text[n++] = 0x00;                       /* effect 0: transparent texels stay transparent */
+        if (button > 4) {                       /* dimmed: pc_buttons_glyph halves the colour */
+            text[n++] = 0x0C;
+            text[n++] = 0x40;
+            text[n++] = 0x40;
+            text[n++] = 0x40;
+        }
+        text[n++] = sym[b][0];
+        text[n++] = sym[b][1];
+        text[n] = 0;
+        /* depth above the stat sprites (SPRITE_Z 0xFFFFFC), so the tile stays behind */
+        xglFontPrint(x + 2, y, 0x00ffffff, (const char *)text);
+        return;
+    }
+#endif
     grOpenSpr(packet);
     button--;
     menuStatSprite(packet, x, y, uvTbl[button].width, uvTbl[button].height, uvTbl[button].srcX,

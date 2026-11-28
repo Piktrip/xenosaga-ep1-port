@@ -1101,6 +1101,51 @@ void FileSaveDataPush(void)
     ((FileSaveOutput *)SaveData)->checksum = checksum;
 }
 
+#ifdef XENO_PC
+/*
+ * PC autosave (xmod "Autosave at Doorways", called from GameModeCfMain): builds
+ * the same save image FileSaveDataPush does, in a separate buffer, with a
+ * fresh thumbnail of the current frame, and hands it to the autosave store
+ * (pc/src/pc_modern.c). SaveData only receives the user state, as before any
+ * save; its counters stay untouched.
+ */
+extern int pc_autosave_write(const void *data, int size);
+
+void FileAutoSave(void)
+{
+    static unsigned char image[MC_SAVE_DATA_SIZE] __attribute__((aligned(64)));
+    static unsigned char thumbnail[0x10000] __attribute__((aligned(64)));
+    FileSaveOutput *out = (FileSaveOutput *)image;
+    long long checksum;
+    int scenario;
+    int size;
+
+    GamePushSaveDataUser();
+    PartyTimeUpDate();
+    memcpy(image, SaveData, MC_SAVE_DATA_SIZE);
+    size = GameSnapShotSaveThumbnail(FILE_THUMBNAIL_QUALITY, thumbnail);
+    memset(out->thumbnail, 0, FILE_THUMBNAIL_SIZE);
+    if (size > 0 && size <= FILE_THUMBNAIL_SIZE)
+        memcpy(out->thumbnail, thumbnail, size);
+    out->map_no = GameLoopState.map_no;
+    if (out->map_no == FILE_UNIT_MAP_NO)
+        out->unit_map_count++;
+    scenario = MenuScenarioNoGet();
+    out->scenario_rank = scenario > FILE_SCENARIO_RANK3_ABOVE ? 3 : scenario > FILE_SCENARIO_RANK2_ABOVE ? 2 : 1;
+    out->version = FILE_SAVE_VERSION;
+    out->save_count++;
+    xglClockRead(&out->clock);
+    FileCheckSumGet((FileChecksumData *)image, &checksum);
+    out->checksum = checksum;
+    pc_autosave_write(image, MC_SAVE_DATA_SIZE);
+}
+
+/* The load menu's "Autosaves" device (pc/src/pc_input_mc.c). */
+extern int pc_mc_autosave_on;
+extern void pc_mc_set_autosave(int on);
+static const char autosaveDeviceText[] = "Autosaves";
+#endif
+
 char *FileSlotNameGet(int slot)
 {
     return name_0_0036D628[slot];
@@ -1308,6 +1353,13 @@ static void MenuFileInfo(TskObject *task, void *data)
         switch (FileWork->state) {
         case FILE_STATE_SELECT_DEVICE:
             eMessageCpy(view->text, selection_text.text[FileWork->text_index]);
+#ifdef XENO_PC
+            if (FileWork->text_index == FILE_MODE_LOAD && FileWork->device_selection >= 2) {
+                if (FileWork->device_selection == 3)
+                    eMessageCpy(view->text, device_text.text[0]);
+                break;
+            }
+#endif
             switch (FileWork->device_selection) {
             case 0:
             case 1: {
@@ -1603,6 +1655,13 @@ static void tskFileSelect(TskObject *task, void *data)
         view->entries[1].text = memoryCardSlot2Text;
         for (i = 0; i < 2; ++i)
             view->entries[i].color_state = 0;
+#ifdef XENO_PC
+        if (FileWork->text_index == FILE_MODE_LOAD) {
+            view->entries[i].text = autosaveDeviceText;
+            view->entries[i].color_state = 0;
+            i++;
+        }
+#endif
         view->entries[i].text = cancelText;
         view->entries[i].color_state = 0;
         view->entries[i + 1].text = 0;
@@ -1620,6 +1679,10 @@ static void tskFileSelect(TskObject *task, void *data)
             view->lists[i].layout_mode = 2;
         }
         view->windows[i].height = 102;
+#ifdef XENO_PC
+        if (FileWork->text_index == FILE_MODE_LOAD)
+            view->windows[0].height += 24;
+#endif
         confirmation = msg01_2_0036D650;
         for (i = 2; i < 4; ++i) {
             WindowDXSet(&view->windows[i]);
@@ -2239,6 +2302,10 @@ void MenuFile(void) {
             } else {
                 FileWork->device_selection = FileWork->card_number;
             }
+#ifdef XENO_PC
+            if (pc_mc_autosave_on)
+                FileWork->device_selection = 2;
+#endif
             FileWork->hdd_status = (unsigned short) xglHddCheck();
             FileWork->dispatch_delay = FILE_DELAY_SHORT;
             FileWork->hide_selection = 0;
@@ -2247,14 +2314,37 @@ void MenuFile(void) {
         else if (input_flags & FILE_INPUT_SKIP) {
             break;
         } else {
+#ifdef XENO_PC
+            /* Load mode lists Memory Card 1, Memory Card 2, Autosaves, Cancel:
+             * Autosaves is memory card 1 pointed at the autosave folder. */
+            if (FileWork->text_index == FILE_MODE_LOAD) {
+                FileWork->device_selection = MenuSelectMove(FileWork->device_selection, FILE_DEVICE_ROWS + 1, 0);
+                selection = FileWork->device_selection;
+                if (PadData.half_2a & PAD_CIRCLE) {
+                    pc_mc_set_autosave(selection == 2);
+                    if (selection == 2) {
+                        selection = 0;
+                    } else if (selection == 3) {
+                        selection = FILE_DEVICE_CANCEL;
+                    }
+                }
+            } else
+#endif
             FileWork->device_selection = MenuSelectMove(FileWork->device_selection, FILE_DEVICE_ROWS, 0);
             if (PadData.half_2a & PAD_CIRCLE) {
+#ifdef XENO_PC
+                if (FileWork->text_index != FILE_MODE_LOAD)
+#endif
                 selection = FileWork->device_selection;
                 switch (selection) {
                     case 0:
                     case 1:
                         FileWork->use_hdd = 0;
+#ifdef XENO_PC
+                        FileWork->card_number = selection;
+#else
                         FileWork->card_number = FileWork->device_selection;
+#endif
                         card = &FileWork->card;
                         card_status = card->status[FileWork->card_number];
                         switch (card_status) {
@@ -3509,6 +3599,9 @@ int MenuFileMain(int menu_mode)
         GameCfPlayerLoadResource(0);
     MapChangeFadeSet();
     GameLoopState.runtime_flags &= ~FILE_RUNTIME_FLAG_MENU_OPEN;
+#ifdef XENO_PC
+    pc_mc_set_autosave(0);
+#endif
     return FileWork->result == 0;
 }
 

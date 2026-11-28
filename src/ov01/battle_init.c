@@ -379,6 +379,17 @@ void battleExec(void);
 int battleEndChk(void);
 
 /* Runs one battle tick: sets batMainFlag, then battleCtrl, battleExec and battleEndChk. */
+#ifdef XENO_PC
+/* entry_first_init tests the value the PS2 left in $v0 from battleEndChk: return it. */
+int battleMain(void)
+{
+    int flag = 1;
+    batMainFlag = flag;
+    battleCtrl();
+    battleExec();
+    return battleEndChk();
+}
+#else
 void battleMain(void)
 {
     /* Separate load keeps this store in its own register. */
@@ -388,6 +399,7 @@ void battleMain(void)
     battleExec();
     battleEndChk();
 }
+#endif
 
 extern const char battleInitPLWinText[];
 extern const char battleInitPLEscText[];
@@ -2071,7 +2083,11 @@ int battleExecDead(void)
               short charaId = calcUPGet(table[i])->charaId;
               if ((((charaId != 0x22) && (charaId != 0x24)) && (charaId != 0x99)) && (((unsigned) (charaId - 0x6F)) >= 0x28))
               {
+#ifdef XENO_PC
+                ((void (*)(int))UmnDataBaseMonsterSet)(charaId);   /* $a0 held charaId on the PS2 */
+#else
                 UmnDataBaseMonsterSet();
+#endif
               }
             }
             if (menuTimeGet() == 3)
@@ -5115,7 +5131,11 @@ extern void unitActdraw(void);
 void transWepInDraw(Actor *actor) {
     float transparency;
 
+#ifdef XENO_PC
+    ((void (*)(Actor *))unitActdraw)(actor);    /* $a0 still held actor on the PS2 */
+#else
     unitActdraw();
+#endif
     transparency = actor->transparency + 0.1f;
     actor->transparency = transparency;
     if (transparency >= 1.0f) {
@@ -5138,7 +5158,11 @@ void transWepOut(BattleUnit *unit, int slot)
 void transWepOutDraw(Actor *actor) {
     float transparency;
 
+#ifdef XENO_PC
+    ((void (*)(Actor *))unitActdraw)(actor);    /* $a0 still held actor on the PS2 */
+#else
     unitActdraw();
+#endif
     transparency = actor->transparency - 0.1f;
     actor->transparency = transparency;
     if (transparency <= 0.0f) {
@@ -6494,7 +6518,15 @@ typedef struct CursorQuad {
 static CursorQuad cur1;
 
 extern void grCalcMatrix(CursorObject *cursor, Matrix4 matrix);
+#ifdef XENO_PC
+/* The definition (gr_gp_init.c) takes 64-bit reg and value. On the PS2 each
+ * argument is one 64-bit register, so the narrower declaration still worked;
+ * on i386 the value landed in the register word and ALPHA/TEX1 got stack
+ * garbage (the target cursor drew as a black triangle). */
+extern void grGsRegSet(void *packet, unsigned long long reg, unsigned long long value);
+#else
 extern void grGsRegSet(void *packet, int reg, int value);
+#endif
 extern void grOpenFT4STQ(void *packet);
 extern void grPutFT4STQ(void *packet, CursorQuad *quad, Matrix4 matrix);
 extern void grCloseFT4STQ(void);

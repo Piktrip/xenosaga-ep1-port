@@ -242,6 +242,75 @@ static void particle_reset(TitleParticleView *particles, int index)
  * title data, then loops over the menu until an entry is chosen or the timeout ends.
  * Returns the selection value for the caller, or 0 when nothing starts.
  */
+#ifdef XENO_PC
+/*
+ * Event Theatre (pc/src/pc_theatre.c, pc_theatre_ui.c): the title menu's
+ * third option. Its screen is drawn natively and shown over the title, which
+ * keeps running and passes it the pad. An in-game scene leaves the title like
+ * New Game does, starting at the scene's event; a pre-rendered one plays here.
+ * Either way the title screen then starts over and reopens the theatre, or
+ * goes on with the next Play All scene.
+ */
+#define TITLE_CHOICE_THEATRE 2
+#define THEATRE_MOVIE_ARENA 0x01800000
+
+extern int pc_theatre_event(int i);
+extern const char *pc_theatre_movie(int i);
+extern void pc_theatre_scan(void);
+extern void pc_theatre_play(int i, int hide_subs);
+extern void pc_theatre_finish(void);
+extern void pc_theatre_stop_all(void);
+extern int pc_theatre_active(void);
+extern int pc_theatre_reopen(void);
+extern int pc_theatre_next_auto(void);
+extern void pc_theatre_new_game(void);
+extern void pc_theatre_loaded(const void *save);
+extern int pc_theatre_subs_pref(void);
+extern int pc_theatre_title_base(int current);
+extern void pc_theatre_title_word(void *xtx);
+extern void pc_theatre_ui_open(int scene);
+extern void pc_theatre_ui_close(void);
+extern int pc_theatre_ui_selected(void);
+extern int pc_theatre_ui_frame(unsigned int pressed, unsigned int repeat, unsigned int held);
+extern int GameTheatreMovie(const char *name, int captions, void *arena);
+extern unsigned char SaveData[];
+
+static int theatreOpen;
+
+/* Starts scene i. Returns what Title returns: the game entry for an in-game
+ * scene, 0 (start over) after a pre-rendered one. */
+static int theatreStart(int i)
+{
+    const char *src;
+    char path[64];
+    char *p;
+
+    pc_theatre_ui_close();
+    theatreOpen = 0;
+    if (pc_theatre_event(i) != 0) {
+        TitleGameInit();
+        GameLoopState.word_18 = 0x10000000 + pc_theatre_event(i);
+        GameLoopState.half_0e = 0;
+        pc_theatre_play(i, !pc_theatre_subs_pref());
+        return (int)gameEntrySelection;
+    }
+    pc_theatre_play(i, 0);
+    p = path;
+    for (src = "data\\movie\\mpeg2\\"; *src; )
+        *p++ = *src++;
+    for (src = pc_theatre_movie(i); *src; )
+        *p++ = *src++;
+    for (src = ".pss"; *src; )
+        *p++ = *src++;
+    *p = 0;
+    /* the movies have their subtitles in the picture: no caption track */
+    if (GameTheatreMovie(path, 0, (void *)THEATRE_MOVIE_ARENA))
+        pc_theatre_stop_all();
+    pc_theatre_finish();
+    return 0;
+}
+#endif
+
 int Title(void)
 {
     XglPacket *packet;
@@ -264,6 +333,11 @@ int Title(void)
     int r;
     u64 recordWord;
 
+#ifdef XENO_PC
+    /* The title draws its picture at the display base it had at boot; a game
+     * session (an Event Theatre scene) leaves another one there. */
+    sRender.display_buffer_base = pc_theatre_title_base(sRender.display_buffer_base);
+#endif
     copyframe();
     mc.buffer = WorkEnd;
     mc.slot = -1;
@@ -306,6 +380,9 @@ int Title(void)
         break;
     }
     bytesRead = xglCdReadFile("data\\yajima\\title_obj.xtx", (void *)TITLE_OBJECT_BASE, 0, 1);
+#ifdef XENO_PC
+    pc_theatre_title_word((void *)TITLE_OBJECT_BASE);
+#endif
     jpegDst = (u8 *)TITLE_JPEG_BASE + bytesRead;
     objectEnd = (u8 *)TITLE_OBJECT_BASE + bytesRead;
     xglCdReadFile("data\\title.jpg", jpegDst, 0, 1);
@@ -319,6 +396,21 @@ int Title(void)
     scratch = (int *)SCRATCHPAD_BASE;
     fade = TITLE_FADE_MAX;
     preroll = TITLE_PREROLL_FRAMES;
+#ifdef XENO_PC
+    if (pc_theatre_active())
+        pc_theatre_finish();
+    r = pc_theatre_reopen();
+    if (r >= 0) {
+        int next = pc_theatre_next_auto();  /* Play All goes on */
+
+        if (next >= 0)
+            return theatreStart(next);
+        pc_theatre_scan();
+        pc_theatre_ui_open(r);
+        theatreOpen = 1;
+        flag = TITLE_CHOICE_THEATRE;
+    }
+#endif
 
     /* Per-frame loop: handles input, then builds the frame packet. */
     for (;;) {
@@ -332,13 +424,57 @@ int Title(void)
         int maxFlag;
         u16 repeat;
 
+#ifdef XENO_PC
+        {   /* xmod/main/options_menu.c: SELECT quits, Triangle opens Mod Options
+             * (the title's own input is hidden while that list is open) */
+            extern int xmodTitleFrame(int *fade);
+            if (xmodTitleFrame(&fade))
+                frameTimer = TITLE_TIMEOUT_FRAMES;
+        }
+#endif
         packet = xglPacketGetCurrent();
         frameTimer--;
+#ifdef XENO_PC
+        if (theatreOpen) {
+            frameTimer = TITLE_TIMEOUT_FRAMES;
+            if (0 < preroll) {
+                preroll--;
+                pc_theatre_ui_frame(0, 0, 0);
+            } else {
+                r = pc_theatre_ui_frame(PadData.half_2a, PadData.mappedRepeat, PadData.half_28);
+                if (PadData.mappedRepeat & (PAD_UP | PAD_DOWN))
+                    xglSoundEffectNormalID(SE_CURSOR, 0);
+                if (r == 1) {
+                    xglSoundEffectNormalID(SE_CANCEL, 0);
+                    pc_theatre_ui_close();
+                    theatreOpen = 0;
+                    preroll = TITLE_PREROLL_FRAMES;
+                } else if (r == 2 || r == 3) {
+                    xglSoundEffectNormalID(SE_DECIDE, 0);
+                    return theatreStart(r == 2 ? pc_theatre_ui_selected() : pc_theatre_next_auto());
+                }
+            }
+            if (0 < fade) {
+                fade -= TITLE_FADE_STEP;
+                fade = 0 > fade ? 0 : fade;
+            }
+            goto title_draw;
+        }
+#endif
         if (0 >= frameTimer)
             return (int)logoEntrySelection;
         if (0 < preroll) {
             preroll--;
         } else if (fade == 0 && (PadData.half_2a & (PAD_START | PAD_CIRCLE))) {
+#ifdef XENO_PC
+            if (flag == TITLE_CHOICE_THEATRE) {
+                xglSoundEffectNormalID(SE_DECIDE, 0);
+                pc_theatre_scan();
+                pc_theatre_ui_open(0);
+                theatreOpen = 1;
+                preroll = TITLE_PREROLL_FRAMES;
+            } else
+#endif
             if (flag == TITLE_CHOICE_HDD_INSTALL && cursor < 0) {
                 xglSoundEffectNormalID(SE_BUZZER, 0);
             } else {
@@ -350,7 +486,11 @@ int Title(void)
         }
 
         repeat = PadData.mappedRepeat;
+#ifdef XENO_PC
+        maxFlag = 2;
+#else
         maxFlag = cursor < 0 ? 1 : 2;
+#endif
         step = 0;
         if (repeat & PAD_UP)
             step = 0 < flag ? -1 : 0;
@@ -359,6 +499,9 @@ int Title(void)
         if (0 != step) {
             while (0 != step) {
                 flag += step;
+#ifdef XENO_PC
+                break;
+#endif
                 if (flag != TITLE_CHOICE_HDD_INSTALL || cursor != TITLE_HDD_UNAVAILABLE)
                     break;
             }
@@ -372,6 +515,9 @@ int Title(void)
             fade = 0 > fade ? 0 : fade;
         }
 
+#ifdef XENO_PC
+title_draw:
+#endif
         render = &sRender;
         TestEnv_0_00A0F780[4] = ((u64)sRender.display_buffer_base << 37) | (0x8000ULL << 36);
         sceVif1PkCnt(packet, 0);
@@ -417,8 +563,13 @@ int Title(void)
             sceVif1PkRef(packet, (u8 *)header + record->dataOffset, record->size, 0, 0, 0);
         }
 
+#ifdef XENO_PC
         /* Menu entries: the selected entry is drawn highlighted; HDD install is skipped when no disk is usable. */
         for (m = 0; 4 > m; m++) {
+#else
+        /* Menu entries: the selected entry is drawn highlighted; HDD install is skipped when no disk is usable. */
+        for (m = 0; 4 > m; m++) {
+#endif
             int sel;
             int w9;
             int w3;
@@ -430,6 +581,11 @@ int Title(void)
             w3 = 180;
             w6 = 18;
             sel = m;
+#ifdef XENO_PC
+            if (m == TITLE_CHOICE_THEATRE) {
+                /* the texture row of "Event Theatre" */
+            } else
+#endif
             if (m == TITLE_CHOICE_HDD_INSTALL) {
                 if (cursor == TITLE_HDD_UNAVAILABLE)
                     continue;
@@ -469,6 +625,9 @@ int Title(void)
         /* Starts the chosen option. */
         switch (flag) {
         case TITLE_CHOICE_NEW_GAME:
+#ifdef XENO_PC
+            pc_theatre_new_game();
+#endif
             TitleGameInit();
             GameLoopState.word_18 = 0x100003E8;
             GameLoopState.half_0e = 0;
@@ -477,6 +636,9 @@ int Title(void)
             TitleGameInit();
             r = MenuFileMain(1);
             if (r == flag) {
+#ifdef XENO_PC
+                pc_theatre_loaded(SaveData);
+#endif
                 GameLoopState.half_0e = r;
                 return (int)gameEntrySelection;
             }

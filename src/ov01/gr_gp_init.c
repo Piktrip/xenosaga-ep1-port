@@ -844,6 +844,20 @@ int grBBCalc(MatrixCommand *command, int *screen_x, int *screen_y)
 
     *screen_x = (vertex.x - GR_GS_WINDOW_OFFSET_X) / 16;
     *screen_y = (vertex.y - GR_GS_WINDOW_OFFSET_Y) / 16;
+#ifdef XENO_PC
+    {   /* Widescreen (XENO_PC_WIDESCREEN): the point comes from the Hor+
+         * projection, already in squeezed (anamorphic) frame-buffer space,
+         * but the callers draw 2D sprites around it (target arrow, damage
+         * numbers, ally marker) that pc_gs.c squeezes again by 3/4 about the
+         * screen centre (x = 256), which pulled the off-centre ones inwards.
+         * Undo that squeeze on the anchor so the sprite lands on the unit
+         * and keeps its 4:3 shape. */
+        extern int pc_widescreen;
+
+        if (pc_widescreen)
+            *screen_x = 256 + (*screen_x - 256) * 4 / 3;
+    }
+#endif
     return 1;
 }
 

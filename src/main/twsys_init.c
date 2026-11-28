@@ -152,6 +152,31 @@ void *XTK_getWindowOwner(void);
 void EW_sprtSetCursorUV(EwSpriteWidget *widget, int mode, int cell);
 unsigned int strlen(const char *string);
 
+#ifdef XENO_PC
+/* PC: dialogue text appears XENO_PC_TEXT_SPEED times faster (default 3,
+ * 1 = the PS2's speed). Each pop still stops at line ends and control codes. */
+static int pcTextUnits(int units)
+{
+    extern char *getenv(const char *);
+    extern int atoi(const char *);
+    static int speed;
+
+    if (speed == 0) {
+        const char *e = getenv("XENO_PC_TEXT_SPEED");
+
+        speed = e ? atoi(e) : 3;
+        if (speed < 1)
+            speed = 1;
+        if (speed > 16)
+            speed = 16;
+    }
+    return units * speed;
+}
+#define TEXT_UNITS(n) pcTextUnits(n)
+#else
+#define TEXT_UNITS(n) (n)
+#endif
+
 /* EUC-JP: lead byte of the full-width digits and letters (row 3), and the first
  * lead byte of a two-byte character. */
 #define EUC_FULLWIDTH_ALNUM_LEAD 0xA3
@@ -282,6 +307,29 @@ void TWSYS_update(void)
  * Draws every active component whose group allows it, each after a font reset
  * and the font setup for its kind, then draws the event widgets.
  */
+#ifdef XENO_PC
+/* Event Theatre with subtitles off (pc/src/pc_theatre.c): text windows are
+ * not drawn, and a window waiting for a button continues by itself. */
+extern int pc_theatre_subs_hidden(void);
+extern int pc_theatre_autopress(const void *window);
+
+static int twsysHideText(TComponent *window)
+{
+    int childIndex;
+
+    if (!pc_theatre_subs_hidden())
+        return 0;
+    for (childIndex = 0; childIndex < TWIN_WIDGET_COUNT; childIndex++) {
+        if (window->widgets[childIndex] != 0)
+            window->widgets[childIndex]->flags &= ~EW_FLAG_VISIBLE;
+    }
+    return 1;
+}
+#define TWSYS_CIRCLE(window) ((PadData[0].pressed & PAD_CIRCLE) || pc_theatre_autopress(window))
+#else
+#define TWSYS_CIRCLE(window) (PadData[0].pressed & PAD_CIRCLE)
+#endif
+
 void TWSYS_draw(void)
 {
     TComponent *component;
@@ -308,10 +356,18 @@ void TWSYS_draw(void)
                     break;
                 case TCOMP_KIND_TEXT:
                 case TCOMP_KIND_TEXT_FIELD:
+#ifdef XENO_PC
+                    if (twsysHideText(component))
+                        break;
+#endif
                     xglFontPrintDirectOT(EW_ORDER_TEXT, TWSYS_DRAW_WINDOW_FONT);
                     TWIN_draw2(component);
                     break;
                 case TCOMP_KIND_TEXT_SCENE:
+#ifdef XENO_PC
+                    if (twsysHideText(component))
+                        break;
+#endif
                     xglFontPrintDirectOT(EW_ORDER_TEXT, TWSYS_DRAW_SCENE_FONT);
                     TWIN_drawScene2(component);
                     break;
@@ -793,7 +849,7 @@ void TWIN_popCF(TComponent *window)
     window->queue.limit = (short)window->pixelWidth - 24;
     window->lineCharacterOffset += MSG_queuePop(queue,
         (unsigned char *)window->lineBufferPointers[window->currentLineIndex]
-            + window->lineCharacterOffset, 2);
+            + window->lineCharacterOffset, TEXT_UNITS(2));
     window->lineWidths[window->currentLineIndex] = window->queue.width;
     code = window->queue.last;
     if (code >= MSG_CTRL_WAITKEY) {
@@ -971,7 +1027,7 @@ void TWIN_update2(TComponent *component)
     switch (window->state) {
     case TCOMP_STATE_WAIT_RESULT:
         window->waitFrames = (window->waitFrames + 1) & 31;
-        if (PadData[0].pressed & PAD_CIRCLE) {
+        if (TWSYS_CIRCLE(window)) {
             window->flags &= ~TCOMP_FLAG_WAIT;
             window->state = TCOMP_STATE_IDLE;
             window->closeState = window->pendingMessage;
@@ -979,7 +1035,7 @@ void TWIN_update2(TComponent *component)
         break;
     case TCOMP_STATE_WAIT_SCENE:
         window->waitFrames = (window->waitFrames + 1) & 31;
-        if (PadData[0].pressed & PAD_CIRCLE) {
+        if (TWSYS_CIRCLE(window)) {
             window->flags &= ~TCOMP_FLAG_WAIT;
             window->state = TCOMP_STATE_IDLE;
             window->lineCharacterOffset = 0;
@@ -1014,7 +1070,7 @@ void TWIN_update2(TComponent *component)
         }
         break;
     case TCOMP_STATE_WAIT_CLEAR:
-        if (PadData[0].pressed & PAD_CIRCLE) {
+        if (TWSYS_CIRCLE(window)) {
             window->flags &= ~TCOMP_FLAG_WAIT;
             window->state = TCOMP_STATE_IDLE;
             window->currentLineIndex = 0;
@@ -1027,7 +1083,7 @@ void TWIN_update2(TComponent *component)
         break;
     case TCOMP_STATE_WAIT_SCROLL:
         window->waitFrames++;
-        if (PadData[0].pressed & PAD_CIRCLE) {
+        if (TWSYS_CIRCLE(window)) {
             window->waitFrames = 0;
             window->state = TCOMP_STATE_SCROLL_LINE;
         }
@@ -1702,7 +1758,7 @@ void TMENU_updateDefault(TComponent *component)
         if (menu->queryQueue.tail > 0) {
             menu->queryCharacterOffset += MSG_queuePop(&menu->queryQueue,
                 (unsigned char *)menu->queryLines[menu->currentQueryLine]
-                    + menu->queryCharacterOffset, 1);
+                    + menu->queryCharacterOffset, TEXT_UNITS(1));
             code = menu->queryQueue.last;
             if (code >= MSG_CTRL_WAITKEY) {
                 switch (code) {

@@ -674,6 +674,16 @@ void MainMenu(void)
             ChangeTopLevel(MENU_LEVEL_QUIT);
             break;
         }
+#ifdef XENO_PC
+        {   /* xmod/main/options_menu.c System page: Load Save / Return To Title
+             * close the whole menu, then leave the game loop (GAME_FLAG_EXIT) */
+            extern int xmodPendingAction(void);
+            if (xmodPendingAction() != 0 && MenuWork.menu_state[1] == MENU_LEVEL_TOP) {
+                ChangeTopLevel(MENU_LEVEL_QUIT);
+                GameLoopState.flags |= 0x10000000;
+            }
+        }
+#endif
         endPrintExtFunc(0, END_PRINT_CMD_EXT_BASE + END_PRINT_EXT_FLUSH, 0);
         MenuBgTaskMain();
         nmlModelFlush();

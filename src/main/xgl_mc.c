@@ -159,17 +159,36 @@ static char n_1[10] = "/icon.sys";
 
 static char n_2[14] = "/xenosaga.ico";
 
+#ifndef XENO_PC
 static McRequestStorage mw;
+#else
+/* McWorkspaceView reads mw, mapNameBuffer and savedMcRequest as one block, as
+ * they lie in the retail .bss; keep them together on PC. */
+static struct {
+    McRequestStorage mw;
+    unsigned char mapNameBuffer[(MC_MAP_NAME_CHARS + 1) * 2];
+    McRequestEntry savedMcRequest;
+} pc_mc_workspace;
+#define mw pc_mc_workspace.mw
+#define mapNameBuffer pc_mc_workspace.mapNameBuffer
+#define savedMcRequest pc_mc_workspace.savedMcRequest
+/* mcMainStatus is an absolute alias of mw.state.status (main 0x0093E0A4). */
+#define mcMainStatus (&mw.state.status.combined)
+#endif
 
 static unsigned char queue_top;
 
 static unsigned char queue_end;
 
+#ifndef XENO_PC
 static unsigned char mapNameBuffer[(MC_MAP_NAME_CHARS + 1) * 2];
+#endif
 
 static McRequestEntry queue[MC_QUEUE_SIZE];
 
+#ifndef XENO_PC
 static McRequestEntry savedMcRequest;
+#endif
 
 /*
  * Queues a memory-card request for card in the next free slot and copies its

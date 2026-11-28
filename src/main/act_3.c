@@ -503,7 +503,14 @@ static void DrawZeldaShadowSub(ActShadowScratchpad *scratchpad,
                               ActShadowMatrix *matrix);
 
 extern void UnduParamInit(void *collision);
+#ifdef XENO_PC
+/* The definition returns a float: on i386 it comes back on the x87 stack,
+ * and a call through a void declaration never pops it. Eight such calls
+ * fill the stack and every later x87 result (libm tanf, ...) is NaN. */
+extern float UnduCheck(const float *position, void *unused, void *collision);
+#else
 extern void UnduCheck(const float *position, void *unused, void *collision);
+#endif
 static DropShadowContactRecord *DrawDropShadowSub(ActShadowActor *actor,
                             ActDropShadowWorkspace *work, DropShadowContactRecord *contacts);
 

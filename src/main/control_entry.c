@@ -99,6 +99,14 @@ char **main_param_argv = 0;
  * screen's entry address and the top byte is the overlay to load before
  * jumping to it. Never returns.
  */
+#ifdef XENO_PC
+extern void xmodStartGame(int newGame);
+extern int xmodTakeAction(void);
+extern int pcGameResumes(void);
+extern void pcGameSetResume(int resume);
+extern void TitleGameInit(void);
+extern int MenuFileMain(int menu_mode);
+#endif
 void ControlEntry(void)
 {
     unsigned int selection;
@@ -120,12 +128,42 @@ void ControlEntry(void)
         if (selection == 0) {
             continue;
         }
+#ifdef XENO_PC
+        /* the selection holds a PS2 code address: map it to the PC function */
+        {
+            extern void *pc_code_ptr(int ovl, unsigned int addr);
+            entry = (int (*)(void))pc_code_ptr(selection >> TITLE_OVERLAY_SHIFT, selection & TITLE_ENTRY_MASK);
+            if (entry == 0)
+                continue;
+        }
+#else
         entry = (int (*)(void))(selection & TITLE_ENTRY_MASK);
+#endif
         if (entry == Title) {
             continue;
         }
         xglCdLoadOverlay(selection >> TITLE_OVERLAY_SHIFT);
+#ifdef XENO_PC
+        /* xmod/main/options_menu.c: the title screen's Mod Options */
+        xmodStartGame(pcGameResumes() == 0);
         entry();
+        /* xmod/main/system_extras.c: Load Save from Game Options or the
+         * battle-lost menu opens the load menu and starts the loaded game
+         * without the title screen; Return To Title (or a cancelled load)
+         * falls through to the title. */
+        while (xmodTakeAction() == 2) {
+            xglCdLoadOverlay(OVERLAY_TITLE);
+            TitleGameInit();
+            if (MenuFileMain(1) != 1)
+                break;
+            pcGameSetResume(1);
+            xmodStartGame(0);
+            xglCdLoadOverlay(selection >> TITLE_OVERLAY_SHIFT);
+            entry();
+        }
+#else
+        entry();
+#endif
     }
 }
 

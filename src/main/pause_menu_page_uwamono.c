@@ -153,7 +153,14 @@ const char eventItemRowFormat[];
 extern const char *GetItemName(int category, int index);
 extern int HexToStr(int value, char *buffer);
 extern void *memset(void *s, int c, unsigned int n);
+#ifdef XENO_PC
+/* The definition returns a float: on i386 it comes back on the x87 stack,
+ * and a call through a void declaration never pops it. Eight such calls
+ * fill the stack and every later x87 result (libm tanf, ...) is NaN. */
+extern float xglRotTransPers(int *screen, float (*matrix)[4], Vector4 *point, int mode);
+#else
 extern void xglRotTransPers(int *screen, float (*matrix)[4], Vector4 *point, int mode);
+#endif
 void DebDispEvtItem(void);
 void DebDispItemBox(void);
 

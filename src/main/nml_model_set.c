@@ -27,6 +27,15 @@
 #define NML_TEXTURE_RAM_BASE 0x00200000u
 
 #define NML_TEXTURE_RAM_MAX_OFFSET 0x01dfffffu
+#ifdef XENO_PC
+/* The checks below accept models and textures only inside the PS2's RAM
+ * window. On the PC the resident data the game keeps in static arrays (the
+ * field objects' models and textures in uwamono_dat: barrels, chests, the save
+ * point, doors) lives in the executable, outside it: without this they were
+ * rejected, so the objects never drew and others drew with a stale texture. */
+extern char __executable_start[], _end[];
+#define NML_PC_IN_IMAGE(p) ((const char *)(p) >= __executable_start && (const char *)(p) < _end)
+#endif
 #define NML_TEXTURE_ALIGN_MASK 0xfu
 #define NML_NAME_MATCH_PREFIX 1
 #define NML_NAME_MATCH_EXACT 2
@@ -291,7 +300,13 @@ extern void nmlPacketAddGsZbuf1(unsigned int);
 extern void nmlPacketAddGsPixeltest1(unsigned int);
 extern void nmlPacketAddGsAlpha1(unsigned long long);
 extern void nmlPacketAddGsTexture(void);
+#ifdef XENO_PC
+/* The definition takes a 64-bit first argument: one register on the PS2,
+ * two stack words on i386. */
+extern void nmlPacketAddGsClamp(u64);
+#else
 extern void nmlPacketAddGsClamp(unsigned int);
+#endif
 extern void nmlFilterSetBufferRender(float);
 extern void sefDrawEffect(void);
 
@@ -494,7 +509,19 @@ static Vector4 s_inGblPos;
  * and 16-23. The original storage is 0x1000 bytes (no other label until
  * s_aAlphaGroup at 0x00957940); only the first 0x400 are read.
  */
+#ifdef XENO_PC
+/* The palette upload sends 66 quadwords starting at s_aCircleShadowClut: the
+ * 2-qword GIF header plus this table. The PS2 linker keeps them adjacent; the
+ * PC compiler does not, so keep them in one 16-byte-aligned block here. */
+static struct {
+    unsigned int clut[8];
+    int ratio[1024];
+} __attribute__((aligned(16))) pc_circleShadowClutBlock;
+#define s_aCircleShadowClut (pc_circleShadowClutBlock.clut)
+#define circleShadowRatioTable (pc_circleShadowClutBlock.ratio)
+#else
 static int circleShadowRatioTable[1024];
+#endif
 
 /*
  * The renderer passes this 0x1e0-byte block to nmlPacketSetAttributeData16N
@@ -522,9 +549,14 @@ static NmlMaterialName s_aMatName;
 
 static Matrix4 s_inGblPlace;
 
+#ifdef XENO_PC
+/* Sent by DMA reference: must be quadword aligned. */
+static struct NmlShadowTexture s_aCircleShadow __attribute__((aligned(16)));
+#else
 static struct NmlShadowTexture s_aCircleShadow;
 
 static unsigned int s_aCircleShadowClut[8];
+#endif
 
 static NmlDirectRecord s_aDirect[NML_DIRECT_MAX];
 
@@ -1877,7 +1909,11 @@ void nmlModelSetTexture(const char *texture)
      * with "XT" and repeats its first byte as the third (texture[2] is compared
      * with texture[0], not with a literal, as the original does). */
     if (texture == 0 ||
+#ifdef XENO_PC
+        ((u32)texture - NML_TEXTURE_RAM_BASE > NML_TEXTURE_RAM_MAX_OFFSET && !NML_PC_IN_IMAGE(texture)) ||
+#else
         (u32)texture - NML_TEXTURE_RAM_BASE > NML_TEXTURE_RAM_MAX_OFFSET ||
+#endif
         ((u32)texture & NML_TEXTURE_ALIGN_MASK) != 0 ||
         texture[0] != 'X' || texture[1] != 'T' || texture[2] != texture[0]) {
         return;
@@ -2283,7 +2319,11 @@ void nmlModelDirectSendXtx(int modelId, void *data)
     const signed char *bytes = data;
 
     if (s_nPacketSignal == 0 &&
+#ifdef XENO_PC
+        (((u32)data - NML_TEXTURE_RAM_BASE) <= NML_TEXTURE_RAM_MAX_OFFSET || NML_PC_IN_IMAGE(data)) &&
+#else
         ((u32)data - NML_TEXTURE_RAM_BASE) <= NML_TEXTURE_RAM_MAX_OFFSET &&
+#endif
         ((u32)data & 0xF) == 0 &&
         bytes[0] == 'X' && bytes[1] == 'T' && bytes[2] == bytes[0]) {
         nmlModelDirectXtxSub(data, modelId, modelId + 1);
@@ -2383,6 +2423,49 @@ static void AlphaGroupLastEntry(void)
  * original is hand-written assembly: a bubble sort that swaps neighbouring
  * 16-byte records with one lq/sq pair and repeats the pass until it makes no
  * swap. */
+#ifdef XENO_PC
+/* The same sort in C, comparing as the PS2 FPU does. It has no NaN or
+ * infinity: exponent-255 values order as numbers beyond FLT_MAX, and
+ * denormals are zero. With IEEE compares a NaN distance makes every
+ * comparison false, so the pass always swaps and the loop never ends (a hang
+ * seen in the tutorial battle). */
+void pc_log(const char *fmt, ...);
+static int ps2_float_key(float f)
+{
+    u32 bits;
+    int key;
+
+    __builtin_memcpy(&bits, &f, sizeof(bits));
+    key = (bits & 0x7f800000u) == 0 ? 0 : (int)(bits & 0x7fffffffu);
+    return (bits & 0x80000000u) ? -key : key;
+}
+
+static void AlphaGroupSort(void)
+{
+    static int warned;
+    int n = s_nAlphaGroup, swaps, i;
+
+    if (n < 2)
+        return;
+    do {
+        swaps = 0;
+        for (i = 0; i < n - 1; i++) {
+            NmlBlockGroup t;
+
+            if (!warned && (s_aAlphaGroup[i].sortDistance != s_aAlphaGroup[i].sortDistance)) {
+                warned = 1;
+                pc_log("[pc] AlphaGroupSort: NaN sort distance (group %d of %d)\n", i, n);
+            }
+            if (ps2_float_key(s_aAlphaGroup[i + 1].sortDistance) <= ps2_float_key(s_aAlphaGroup[i].sortDistance))
+                continue;
+            t = s_aAlphaGroup[i];
+            s_aAlphaGroup[i] = s_aAlphaGroup[i + 1];
+            s_aAlphaGroup[i + 1] = t;
+            swaps++;
+        }
+    } while (swaps);
+}
+#else
 static void AlphaGroupSort(void)
 {
     __asm__ __volatile__(
@@ -2422,6 +2505,7 @@ static void AlphaGroupSort(void)
         : "m"(s_nAlphaGroup), "i"(s_aAlphaGroup)
         : "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$f0", "$f1", "memory");
 }
+#endif
 
 static int is_shadow_map_parts(const LayoutStore *layout, int partId)
 {
@@ -2522,8 +2606,13 @@ int nmlModelLexDataCheck(NmlModel *model)
     char *name;
     int *offsets;
 
+#ifdef XENO_PC
+    if (((unsigned int) model - 0x00200000u <= 0x01dfffffu || NML_PC_IN_IMAGE(model))
+        && ((unsigned int) model & 0xf) == 0
+#else
     if ((unsigned int) model - 0x00200000u <= 0x01dfffffu
         && ((unsigned int) model & 0xf) == 0
+#endif
         && (*(u64 *) model & 0x00ffffffULL) == 0x78656cULL) {
         if (model->unclassified_3f == 0
             || model->textureSetOffset != 0

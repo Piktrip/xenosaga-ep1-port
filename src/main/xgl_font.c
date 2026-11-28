@@ -2,6 +2,13 @@
 #include "main/xgl_cd.h"
 #include "main/xgl_packet.h"
 #include "main/xgl_font.h"
+#ifdef XENO_PC
+extern int pc_font_soft_shadow; /* pc_gs_hdtex.inc */
+/* controller layout (pc/src/pc_buttons.c) */
+extern int pc_buttons_glyph(int code, unsigned char *rgb);
+extern const char *pc_buttons_text(const char *text);
+extern void pc_buttons_patch_font(unsigned char *block1);
+#endif
 
 #define FONT_STATE_FLAGS (FS.state.flags)
 #define FONT_PRINT_QUEUE (fontPrintQueueBuffer.slots)
@@ -536,7 +543,12 @@ int xglFontGetKanjiClutUV(int code, int *clut)
  */
 static void set_ot(int ot)
 {
+#ifdef XENO_PC
+    /* The retail code reaches FS through the print queue that follows it in .bss. */
+    FontState *state = &FS.state;
+#else
     FontState *state = (FontState *)(fontPrintQueueBuffer.bytes - sizeof(FontState));
+#endif
     FontQueueSlot *slot = &fontPrintQueueBuffer.slots[((ot >> 22) & 0x3c) / 4];
     unsigned char *queue_bytes = (unsigned char *)&fontPrintQueueBuffer;
     unsigned short offset = state->queue_cursor - queue_bytes;
@@ -828,6 +840,7 @@ void xglFontDebugPrintf(int x, int y, const char *format, ...)
         {
         int count;
 
+#ifndef XENO_PC
         FONT_ARGUMENT_START(list, format);
         output = arguments + 1;
         count = 30;
@@ -839,6 +852,41 @@ void xglFontDebugPrintf(int x, int y, const char *format, ...)
             *output = value;
             output++;
         } while (count >= 0);
+#else
+        /* PC: the EE spills every variadic argument to an 8-byte slot (doubles
+         * as their bits); i386 varargs are 4-byte ints and 8-byte doubles, so
+         * walk the format and rebuild the slot array xglFontPrintSub expects. */
+        const unsigned char *walk = (const unsigned char *)format;
+        __builtin_va_list ap;
+
+        (void)list;
+        __builtin_va_start(ap, format);
+        output = arguments + 1;
+        count = 31;
+        while (*walk != 0 && count > 0) {
+            if (*walk < 32) {
+                walk += xglFontGetSPcodeSize(*walk, walk) + 1;
+                continue;
+            }
+            if (*walk++ != '%')
+                continue;
+            while (*walk >= '0' && *walk <= '9')
+                walk++;
+            if (*walk == 'f') {
+                double value = __builtin_va_arg(ap, double);
+
+                __builtin_memcpy(output, &value, 8);
+                output++;
+                count--;
+            } else if (*walk == 'b' || *walk == 'd' || *walk == 'x' || *walk == 's' || *walk == 'c') {
+                *output++ = __builtin_va_arg(ap, unsigned int);
+                count--;
+            }
+            if (*walk != 0)
+                walk++;
+        }
+        __builtin_va_end(ap);
+#endif
         }
         if (FS.state.debug_mode == 0) {
             x <<= 1;
@@ -894,7 +942,11 @@ static void buffer_reset(void)
         slot++;
     } while (remaining >= 0);
 
+#ifdef XENO_PC
+    state = &FS.state;
+#else
     state = (struct FontState *)(fontPrintQueueBuffer.bytes - sizeof(struct FontState));
+#endif
     state->queue_cursor = (unsigned char *)slot;
     state->queue_reset_flag = 0;
 }
@@ -1044,7 +1096,14 @@ static void xglFontFlushSub(int texture_u, int texture_v, int size, int flags)
             sprite->corners[2].texture_v_or_y = old_top;
             sprite->corners[2].backup_x = old_right;
             sprite->corners[2].backup_y = old_bottom;
+#ifdef XENO_PC
+            /* HD soft-shadow fonts (pc_gs_hdtex.inc): an outline is drawn as
+             * one copy down and right, which the GPU GS blurs into a soft
+             * shadow like the upscaled movies' subtitles */
+            if (cursor->effect == FONT_EFFECT_SHADOW || pc_font_soft_shadow) {
+#else
             if (cursor->effect == FONT_EFFECT_SHADOW) {
+#endif
                 sprite->corners[0].x = old_left + effect_x;
                 sprite->corners[0].y = old_top + effect_y;
                 sprite->corners[1].x = old_right + effect_x;
@@ -1107,6 +1166,9 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
     signed char integer_digits[32];
     unsigned char kana[96];
 
+#ifdef XENO_PC
+    text = (unsigned char *)pc_buttons_text((const char *)text);
+#endif
     while (*text != 0) {
         unsigned char opcode = *text;
         /* One case per control code. Glyph bytes take the default case. */
@@ -1393,7 +1455,13 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
             FontExtFunc callback = (FontExtFunc)
                 (((unsigned int)command->function_high << 16) +
                  ((unsigned int)command->function_middle << 8) +
-                 command->function_low);
+                 command->function_low
+#ifdef XENO_PC
+                 /* only 24 bits are stored: enough for EE RAM, not for the
+                  * PC text segment, whose top byte every function shares */
+                 + ((unsigned int)xglFontFlushCore & 0xFF000000u)
+#endif
+                 );
             void *argument = (void *)(((unsigned int)command->argument_high << 24) +
                 ((unsigned int)command->argument_mid_high << 16) +
                 ((unsigned int)command->argument_mid_low << 8) +
@@ -1455,6 +1523,26 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
                         low = *text;
                         character = ((high << 8) + low) & 0xffff;
                     }
+#ifdef XENO_PC
+                    {
+                        /* controller symbols drawn as the chosen layout's buttons */
+                        unsigned char rgb[3] = { cursor->red, cursor->green, cursor->blue };
+                        int alt = pc_buttons_glyph(character, rgb);
+
+                        if (alt) {
+                            unsigned char saved[3] = { cursor->red, cursor->green, cursor->blue };
+                            unsigned int glyph = (alt & 255) + (alt >> 8) * FONT_JIS_ROW_SIZE - EUC_FIRST + 0xc250;
+
+                            glyph &= 0xffff;
+                            cursor->red = rgb[0]; cursor->green = rgb[1]; cursor->blue = rgb[2];
+                            xglFontFlushSub((glyph & 31) * 320, (((glyph >> 5) & 255) & 31) * 384, 0x1418,
+                                            ((glyph >> 5) & 255) >> 5);
+                            cursor->red = saved[0]; cursor->green = saved[1]; cursor->blue = saved[2];
+                            text++;
+                            break;
+                        }
+                    }
+#endif
                     if ((cursor->flags & FONT_CURSOR_COMPACT) &&
                         ((unsigned char)(high + 0x5d) < 3 || character == EUC_MIDDLE_DOT || character == EUC_PROLONGED_SOUND || character == EUC_MINUS)) {
                         if (character == EUC_MIDDLE_DOT || character == EUC_PROLONGED_SOUND || character == EUC_MINUS) {
@@ -1646,7 +1734,13 @@ unsigned int xglFontAscii2Euc(signed char character, signed char **text)
             }
             *text = cursor;
         } else {
+#ifdef XENO_PC
+            /* code_by_character[c] runs past KanjiClutEnv into ascii2euc, which
+             * follows it in the retail .data: the entry is ascii2euc[c - 32]. */
+            code = ascii2euc[character - 32];
+#else
             code = KanjiClutEnv.code_by_character[character];
+#endif
         }
     }
     return code;
@@ -1672,6 +1766,10 @@ void xglFontReloadTexture(struct FontDrawCursor *cursor, int flags)
     /* Texture uploads for the reload kind the flags select. */
     flags &= 3;
     if (flags == FONT_RELOAD_KANJI) {
+#ifdef XENO_PC
+        /* the controller layout glyphs in free cells of sheet 3 */
+        pc_buttons_patch_font(FS.state.font_image->kanji_texture_1 + 0x20);
+#endif
         sceVif1PkRef(cursor->packet, KanjiTex0Env_8, 7, 0, 0, 0);
         sceVif1PkRef(cursor->packet, FS.state.font_image, FONT_KANJI_TEXTURE_QWORDS, 0, 0, 0);
         sceVif1PkRef(cursor->packet, &KanjiClutEnv, 15, 0, 0, 0);
@@ -1807,6 +1905,9 @@ int xglFontGetStringWidth2(const char *text, int delimiter)
     unsigned char high;
 
     state = &FS.state;
+#ifdef XENO_PC
+    text = pc_buttons_text(text);
+#endif
     while (*text != 0 &&
            (high = *text,
             !(!first && delimiter > 0 && high == ' ') &&

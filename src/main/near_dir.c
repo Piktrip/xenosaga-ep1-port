@@ -726,7 +726,11 @@ void ACT_updateSequence(Actor *actor)
     do {
         unsigned int address = (unsigned int)*handler++;
 
+#ifdef XENO_PC
+        if (PC_IS_CODE_ADDRESS(address))
+#else
         if (address >= EE_CODE_ADDRESS_MIN && address < EE_RAM_END && (address & 0x3) == 0)
+#endif
             ((void (*)(Actor *))address)(actor);
     } while (--remaining >= 0);
 
@@ -780,7 +784,11 @@ void ACT_updateNPC(Actor *actor)
     for (remaining = 0; remaining < SEQ_HANDLER_COUNT; remaining++) {
         unsigned int address = (unsigned int)sequence->state.handler[remaining];
 
+#ifdef XENO_PC
+        if (PC_IS_CODE_ADDRESS(address))
+#else
         if (address >= EE_CODE_ADDRESS_MIN && address < EE_RAM_END && (address & 0x3) == 0)
+#endif
             ((void (*)(Actor *))address)(actor);
     }
 

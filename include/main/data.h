@@ -33,10 +33,18 @@ int dataBltBoxChk(int bullet_id);
 void dataBltBoxInc(int bullet_id);
 void dataBltBoxDec(int bullet_id);
 int dataAccBoxChk(int accessory_id);
+#ifdef XENO_PC
+int dataAccBoxInc(int accessory_id);
+#else
 void dataAccBoxInc(int accessory_id);
+#endif
 void dataAccBoxDec(int accessory_id);
 int dataEvtBoxChk(int event_id);
+#ifdef XENO_PC
+int dataEvtBoxInc(int event_id);
+#else
 void dataEvtBoxInc(int event_id);
+#endif
 void dataEvtBoxDec(int event_id);
 int dataBoxDec(int category, int id);
 int dataMoneyBoxChk(void);
