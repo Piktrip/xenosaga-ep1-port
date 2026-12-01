@@ -320,6 +320,17 @@ memory card folder (`~/.local/share/xenosaga-pc/controller.txt`, one word:
   Xbox Y/X are Triangle/Square, Switch X/Y are Triangle/Square. PlayStation
   keeps positions (south = Cross). Through Steam Input the labels depend on
   Steam's own "Nintendo button layout" setting. The keyboard is unchanged.
+- **Button mapping** (`pc_buttons.c`, `pc_buttons_read`): every PS2 button
+  is fed by one controller control and one key. The launcher's Controls
+  screen (Controller row, A/Enter) writes `<data>/<ep>/controls.txt` and
+  passes it as `XENO_PC_CONTROLS` (default: `controls.txt` next to the memory
+  card folder): one line per button that differs from its default, e.g.
+  `CROSS pad=b key=Z` (SDL controller button names, `lefttrigger` /
+  `righttrigger`, SDL key names, or `none`). Defaults follow the layout, so a
+  layout change still moves untouched face buttons. Prompts follow the
+  mapping: the glyph, symbol or name shown for a PS2 button is the one of the
+  control it is mapped to (in the PlayStation layout too, once something is
+  remapped); a control with no glyph (D-pad, stick click) keeps the original.
 - **Glyphs** (`pc_buttons.c`): 20 button glyphs (Xbox A/B/X/Y, LB/RB/LT/RT,
   Menu/View; Switch A/B/X/Y, L/R/ZL/ZR, +/−) are drawn into free font cells
   3717-3736 (placeholder squares after the last level-1 kanji, EUC
@@ -598,7 +609,10 @@ approximated; `XENO_PC_GL_NOFETCH=1` forces that). Each batch's shader state
 is a record in a storage buffer, indexed per vertex, and nearly all blend
 modes share one GL blend setup, so neighbouring batches that differ only in
 shader state are one draw call (about 24 per frame in the KOS-MOS scene,
-from about 3,700; `XENO_PC_GL_NOMERGE=1` draws each batch alone). The shown
+from about 3,700; `XENO_PC_GL_NOMERGE=1` draws each batch alone). Batches
+with different HD replacements are not merged except on NVIDIA: the bindless
+handle must be the same across a draw call, and AMD drivers (Steam Deck) mix
+up the textures otherwise (`XENO_PC_GL_HDSPLIT=0/1` overrides). The shown
 frame is read back behind a fence and handed over when the GPU is done
 (`XENO_PC_GL_SYNC_READ=1` waits instead). `pc/src/pc_gs_gl.inc`
 (included by `pc_gs.c`) keeps GS local memory in an OpenGL 4.3 storage buffer

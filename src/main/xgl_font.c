@@ -1531,8 +1531,15 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
 
                         if (alt) {
                             unsigned char saved[3] = { cursor->red, cursor->green, cursor->blue };
-                            unsigned int glyph = (alt & 255) + (alt >> 8) * FONT_JIS_ROW_SIZE - EUC_FIRST + 0xc250;
+                            unsigned int glyph = (alt & 255) + (alt >> 8) * FONT_JIS_ROW_SIZE - EUC_FIRST;
 
+                            /* the same row offsets as the cell path below
+                             * (a remap can swap in another symbol of row A1) */
+                            if ((alt >> 8) < 0xa7) glyph += 0xc4e2;
+                            else if ((alt >> 8) < 0xad) glyph += 0xc4be;
+                            else if ((alt >> 8) < EUC_ROW_KANJI_LEVEL1) glyph += 0xc30c;
+                            else if ((alt >> 8) < EUC_ROW_KANJI_LEVEL2) glyph += 0xc250;
+                            else glyph += 0xc240;
                             glyph &= 0xffff;
                             cursor->red = rgb[0]; cursor->green = rgb[1]; cursor->blue = rgb[2];
                             xglFontFlushSub((glyph & 31) * 320, (((glyph >> 5) & 255) & 31) * 384, 0x1418,

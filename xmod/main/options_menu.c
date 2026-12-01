@@ -125,7 +125,7 @@ static const char *const rowHelp[ROW_COUNT] = {
     "Party attacks defeat enemies in one hit.",
     "Saves to the Autosaves list at map changes.",
 #ifdef XENO_PC
-    "Button icons and A/B for your pad (all saves).",
+    "Icons and A/B for your pad; remap in the launcher.",
 #endif
 };
 

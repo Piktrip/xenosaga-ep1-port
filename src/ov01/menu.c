@@ -2781,7 +2781,7 @@ void menuKeyGuideHelp(GrPacket *packet, BattleUnit *unit, int key, int x, int y)
 void menuKeyGuideVal(GrPacket *packet, BattleUnit *unit, int key, int x, int y);
 
 #ifdef XENO_PC
-extern int pc_buttons_layout(void);                                    /* pc/src/pc_buttons.c */
+extern int pc_buttons_active(void);                                    /* pc/src/pc_buttons.c */
 extern void xglFontPrint(int x, int y, int depth, const char *text);
 extern const char *pc_buttons_glyph_text(int button, int scale);
 /* the footer strip's L1 and R1 labels, in pixels from its ends */
@@ -2874,7 +2874,7 @@ void menuKeyGuideDisp(ObjectTask *guideTask, BattleUnit *unitTask, int phase)
 #ifdef XENO_PC
     /* Xbox / Switch layout: the footer ("L1 < CHANGE   BOOST > R1") without
      * its L1 and R1, which are drawn as the layout's shoulder glyphs */
-    if (pc_buttons_layout() != 0) {
+    if (pc_buttons_active()) {
         menuStatSprite(&packet, 8 + PC_FOOT_L, 0x1A8, 0xB2 - PC_FOOT_L - PC_FOOT_R, 0xB, 0x4C + PC_FOOT_L, 0xAF);
         xglFontPrint(10, 0x1A8 - 4, 0x00ffffff, pc_buttons_glyph_text(4, 12));      /* L1 */
         xglFontPrint(8 + 0xB2 - PC_FOOT_R + 1, 0x1A8 - 4, 0x00ffffff, pc_buttons_glyph_text(5, 12)); /* R1 */
@@ -2908,7 +2908,7 @@ void keyGideDisp(GrPacket *packet, int x, int y, int button)
 #ifdef XENO_PC
     /* Xbox / Switch layout: the font's button glyph instead of the sheet's
      * PlayStation icon (uvTbl: Square, Triangle, Cross, Circle; +4 dimmed) */
-    if (pc_buttons_layout() != 0) {
+    if (pc_buttons_active()) {
         static const unsigned char sym[4][2] = { { 0xA2, 0xA2 }, { 0xA2, 0xA4 }, { 0xA1, 0xDF }, { 0xA1, 0xFB } };
         unsigned char text[20];
         int n = 0, b = (button - 1) & 3;

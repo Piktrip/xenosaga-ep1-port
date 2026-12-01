@@ -440,6 +440,13 @@ int gsgl_wanted(void)
 
 static volatile int gl_ctx_ready, gl_ctx_tried;
 static int gsgl_context_try(void);
+/* HD replacements are bindless handles in the per-vertex state record. The
+ * handle must be the same across a draw call (ARB_bindless_texture: dynamically
+ * uniform); NVIDIA tolerates a different one per primitive, AMD (radeonsi,
+ * Steam Deck) samples another primitive's texture (the text-box artifacts of
+ * trilogy-port issue #3). Set: batches with different replacements are never
+ * merged into one draw. Off on NVIDIA; XENO_PC_GL_HDSPLIT=0/1 overrides. */
+static int gl_hd_split = 1;
 
 int gsgl_context(void)
 {
@@ -482,6 +489,13 @@ static int gsgl_context_try(void)
     pc_log("gsgl: %s / %s", GL(glGetString)(GL_RENDERER), GL(glGetString)(GL_VERSION));
     if (strstr((const char *)GL(glGetString)(GL_RENDERER), "llvmpipe") || strstr((const char *)GL(glGetString)(GL_RENDERER), "softpipe"))
         pc_log("gsgl: warning: this is a software OpenGL rasterizer, not the GPU (32-bit GL driver missing for this display?)");
+    {
+        const char *vendor = (const char *)GL(glGetString)(GL_VENDOR), *e = getenv("XENO_PC_GL_HDSPLIT");
+
+        gl_hd_split = e && *e ? *e != '0' : !(vendor && strstr(vendor, "NVIDIA"));
+        pc_log("gsgl: vendor %s, HD replacements %s", vendor ? vendor : "?",
+               gl_hd_split ? "one per draw call" : "may share a draw call");
+    }
     gl_ctx_ready = 1;
     return 1;
 }
@@ -620,6 +634,11 @@ static void gl_run(int prog, const uint32_t *u, int nu, uint32_t items)
     GL(glUseProgram)(gl_prog[prog]);
     gs_prog_dirty();
     GL(glUniform1uiv)(gl_uloc[prog], nu, u);
+    /* the draws before it read the memory this may write (textures, CLUTs):
+     * without the barrier radeonsi (Steam Deck) starts the dispatch while
+     * they still run, and they sample the new data (a save thumbnail half
+     * replaced by the picture drawn before it, trilogy-port issue #3) */
+    GL(glMemoryBarrier)(GL_SHADER_STORAGE_BARRIER_BIT);
     GL(glDispatchCompute)(gx, gy, 1);
     GL(glMemoryBarrier)(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
@@ -745,20 +764,23 @@ static const char *glsl_fs =
     "  else if (wm == 2) u = clamp(u, float(minv), float(maxv + 1));\n"
     "  else { float fl = floor(u); u = float((int(fl) & minv) | maxv) + (u - fl); }\n"
     "  return (u - float(x0)) / float(w); }\n"
-    "uint hd_sample(float u, float v, bool soft) {\n"
+    /* gx/gy: dFdx/dFdy of u/v taken by the caller where every pixel of the
+     * 2x2 quad runs (one primitive). Here they would sit under the per-pixel
+     * soft test: undefined there, garbage on AMD (trilogy-port issue #3). */
+    "uint hd_sample(float u, float v, vec2 gx, vec2 gy, bool soft) {\n"
     "  sampler2D hs = sampler2D(uvec2(uint(SS(S_HDLO)), uint(SS(S_HDHI))));\n"
     "  vec2 sz = vec2(float(SS(S_HDW)), float(SS(S_HDH)));\n"
     "  vec2 c = vec2(hd_axis(u, SS(S_TWID), SS(S_WMS), SS(S_MINU), SS(S_MAXU), SS(S_HDX0), SS(S_HDW)),\n"
     "                hd_axis(v, SS(S_THEI), SS(S_WMT), SS(S_MINV), SS(S_MAXV), SS(S_HDY0), SS(S_HDH)));\n"
-    "  vec4 t = textureGrad(hs, c, vec2(dFdx(u), dFdx(v)) / sz, vec2(dFdy(u), dFdy(v)) / sz);\n"
+    "  vec4 t = textureGrad(hs, c, gx / sz, gy / sz);\n"
     /* soft-shadow replacements (the fonts): the game's shadow pass, drawn
      * dark, samples 2 mip levels down (a blur of about one texel) */
-    "  if (soft) t = textureGrad(hs, c, vec2(dFdx(u), dFdx(v)) * 4.0 / sz, vec2(dFdy(u), dFdy(v)) * 4.0 / sz);\n"
+    "  if (soft) t = textureGrad(hs, c, gx * 4.0 / sz, gy * 4.0 / sz);\n"
     "#ifdef HDTINT\n"
     "  t.gb *= 0.4;\n"           /* XENO_PC_TEXTURE_TINT: replacements drawn red */
     "#endif\n"
     "  return packUnorm4x8(t); }\n"
-    "#define HD_PICK(x) (SS(S_HD) != 0 ? hd_sample(hu, hv, SS(S_HD) == 2 && c.r + c.g + c.b < 96.0) : (x))\n"
+    "#define HD_PICK(x) (SS(S_HD) != 0 ? hd_sample(hu, hv, hgx, hgy, SS(S_HD) == 2 && c.r + c.g + c.b < 96.0) : (x))\n"
     "#else\n"
     "#define HD_PICK(x) (x)\n"
     "#endif\n"
@@ -771,6 +793,7 @@ static const char *glsl_fs =
     "    if (SS(S_FST) != 0) { u = v_uv.x; v = v_uv.y; }\n"
     "    else { float q = v_stq.z != 0.0 ? v_stq.z : 1e-30; u = v_stq.x / q * float(SS(S_TWID)); v = v_stq.y / q * float(SS(S_THEI)); }\n"
     "    float hu = u, hv = v;\n"     /* HD replacement: unsnapped (pc_gs_hdtex.inc) */
+    "    vec2 hgx = vec2(dFdx(hu), dFdx(hv)), hgy = vec2(dFdy(hu), dFdy(hv));\n"
     /* upscaled, nearest: every fragment of a GS pixel reads the texel the
      * GS samples at that pixel's point (the centre of its GSCALE x GSCALE
      * block), so masks read back from the frame line up with it */
@@ -1324,6 +1347,7 @@ static void gl_draw_range(GLenum prim, int first, int count, int fetch)
 typedef struct {
     int ct, zt, sc[4], dfunc, blend, eq, sf, df, fd, fetch, prim, rself;
     int pa, pb, apa, dma, dmb;
+    int hdlo, hdhi;             /* HD replacement handle, with gl_hd_split (else 0) */
     GLboolean cma[4], cmb[4];
 } GlFix;
 
@@ -1391,6 +1415,10 @@ static void gl_prepare(const GlBatch *bt, int *sv, GlFix *f)
         sv[S_CLUT16] = k->clut16;
         sv[S_RSELF] = k->rself;
         hdtex_fill(sv, k->hd);
+        if (gl_hd_split && sv[S_HD]) {
+            f->hdlo = sv[S_HDLO];
+            f->hdhi = sv[S_HDHI];
+        }
     }
     if (st->fge) {
         sv[S_FOGR] = (int)BITS(st->fogcol, 0, 8);

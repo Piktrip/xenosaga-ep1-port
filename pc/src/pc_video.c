@@ -118,6 +118,24 @@ void pc_video_init(void)
         int glctx = 0;
 
         if (gsgl_wanted()) {
+            /* AMD (radeonsi, Steam Deck): out-of-order rasterization lets
+             * overlapping primitives at the same depth land in any order,
+             * and the menus draw many at one Z with GEQUAL (header bars
+             * showing another picture, static in the save slots:
+             * trilogy-port issue #3). The driver reads AMD_DEBUG when it
+             * starts, so it is set before the context.
+             * XENO_PC_AMD_OOO=1 keeps the driver's default. */
+            if (!getenv("XENO_PC_AMD_OOO")) {
+                const char *d = getenv("AMD_DEBUG");
+                char buf[512];
+
+                if (!d || !*d)
+                    setenv("AMD_DEBUG", "nooutoforder", 1);
+                else if (!strstr(d, "nooutoforder")) {
+                    snprintf(buf, sizeof(buf), "%s,nooutoforder", d);
+                    setenv("AMD_DEBUG", buf, 1);
+                }
+            }
             gsgl_set_windowed(!getenv("XENO_PC_GL_READBACK"));
             glctx = gsgl_context();
         }
@@ -189,7 +207,7 @@ static uint32_t ctl_bits;
 static unsigned int ctl_until;
 
 static uint32_t autopad_parse_bits(const char *p, size_t n);
-void pc_buttons_pad_map(uint16_t *a, uint16_t *b, uint16_t *x, uint16_t *y);  /* pc_buttons.c */
+uint16_t pc_buttons_read(SDL_GameController *pad, const Uint8 *keys);       /* pc_buttons.c */
 
 static void control_poll(void)
 {
@@ -455,46 +473,13 @@ static void handle_events(void)
         }
     }
     k = SDL_GetKeyboardState(NULL);
-    if (k[SDL_SCANCODE_BACKSPACE]) b |= 0x0001;    /* SELECT */
-    if (k[SDL_SCANCODE_RETURN]) b |= 0x0008;       /* START */
-    if (k[SDL_SCANCODE_UP]) b |= 0x0010;
-    if (k[SDL_SCANCODE_RIGHT]) b |= 0x0020;
-    if (k[SDL_SCANCODE_DOWN]) b |= 0x0040;
-    if (k[SDL_SCANCODE_LEFT]) b |= 0x0080;
-    if (k[SDL_SCANCODE_1]) b |= 0x0100;            /* L2 */
-    if (k[SDL_SCANCODE_2]) b |= 0x0200;            /* R2 */
-    if (k[SDL_SCANCODE_Q]) b |= 0x0400;            /* L1 */
-    if (k[SDL_SCANCODE_W]) b |= 0x0800;            /* R1 */
-    if (k[SDL_SCANCODE_S]) b |= 0x1000;            /* TRIANGLE */
-    if (k[SDL_SCANCODE_X]) b |= 0x2000;            /* CIRCLE */
-    if (k[SDL_SCANCODE_Z]) b |= 0x4000;            /* CROSS */
-    if (k[SDL_SCANCODE_A]) b |= 0x8000;            /* SQUARE */
+    /* buttons: the controller layout and the player's mapping (pc_buttons.c) */
+    b = pc_buttons_read(pad, k);
     if (k[SDL_SCANCODE_J]) lx = 0x00;
     if (k[SDL_SCANCODE_L]) lx = 0xFF;
     if (k[SDL_SCANCODE_I]) ly = 0x00;
     if (k[SDL_SCANCODE_K]) ly = 0xFF;
     if (pad) {
-        static const struct { int btn; uint16_t bit; } map[] = {
-            { SDL_CONTROLLER_BUTTON_BACK, 0x0001 }, { SDL_CONTROLLER_BUTTON_LEFTSTICK, 0x0002 },
-            { SDL_CONTROLLER_BUTTON_RIGHTSTICK, 0x0004 }, { SDL_CONTROLLER_BUTTON_START, 0x0008 },
-            { SDL_CONTROLLER_BUTTON_DPAD_UP, 0x0010 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0x0020 },
-            { SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0x0040 }, { SDL_CONTROLLER_BUTTON_DPAD_LEFT, 0x0080 },
-            { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0x0400 }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 0x0800 },
-        };
-        size_t i;
-        uint16_t fa, fb, fx, fy;
-
-        for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
-            if (SDL_GameControllerGetButton(pad, map[i].btn))
-                b |= map[i].bit;
-        /* face buttons by controller layout (pc_buttons.c) */
-        pc_buttons_pad_map(&fa, &fb, &fx, &fy);
-        if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A)) b |= fa;
-        if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B)) b |= fb;
-        if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_X)) b |= fx;
-        if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_Y)) b |= fy;
-        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) b |= 0x0100;
-        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) b |= 0x0200;
 #define AX(a) ((SDL_GameControllerGetAxis(pad, a) + 32768) >> 8)
         lx = AX(SDL_CONTROLLER_AXIS_LEFTX);
         ly = AX(SDL_CONTROLLER_AXIS_LEFTY);
