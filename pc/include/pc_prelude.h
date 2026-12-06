@@ -10,6 +10,7 @@
 #endif
 
 #include "pc_ps2.h"
+#include "pc_lang.h"
 
 /* An inline-asm statement pcfix.py could not translate (see its report). */
 void pc_ps2_untranslated(const char *file, int line);

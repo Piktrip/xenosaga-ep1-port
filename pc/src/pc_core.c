@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "pc_platform.h"
+#include "pc_lang.h"
 
 PcVu0 pc_vu0 __attribute__((aligned(16)));
 int pc_trace;
@@ -271,6 +272,9 @@ static struct { int id; char *data, *data_end, *bss, *bss_end, *snapshot; } pc_o
 __attribute__((constructor)) static void pc_ovl_snapshot(void)
 {
     int i = 0;
+
+    /* Reloading an overlay must restore the translated data, not the original. */
+    pc_lang_init();
 
 #define PC_OVL_INIT(u, n) \
     pc_ovl[i].id = n; \

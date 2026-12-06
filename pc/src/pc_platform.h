@@ -40,6 +40,7 @@ extern int pc_ovl_current;
  * game/extracted-iso) and optional raw image for sector reads (XENO_ISO). */
 const char *pc_game_dir(void);
 const char *pc_iso_path(void);
+const char *pc_cdvd_loose_path(unsigned int lba);
 
 /* 128-bit game value passed by value (mode(TI) quadword on the EE). */
 typedef pc_v4u pc_quad;

@@ -3,6 +3,7 @@
 #include "main/xgl_packet.h"
 #include "main/xgl_font.h"
 #ifdef XENO_PC
+#include "pc_movie_font.h"
 extern int pc_font_soft_shadow; /* pc_gs_hdtex.inc */
 /* controller layout (pc/src/pc_buttons.c) */
 extern int pc_buttons_glyph(int code, unsigned char *rgb);
@@ -477,6 +478,11 @@ static unsigned char spcode_0[32] = { 0, 1, 1, 1, 1, 1, 3, 0, 255, 0, 0, 0, 3, 1
 static signed char tbl_7[] = { -16, 10, 37 };
 
 static FontStateStorage FS;
+
+#ifdef XENO_PC
+static struct FontDrawCursor *movie_font_cursor;
+static int movie_font_measure;
+#endif
 
 static FontPrintQueueStorage fontPrintQueueBuffer;
 
@@ -958,7 +964,12 @@ static void buffer_reset(void)
  */
 static void xglFontFlushSub(int texture_u, int texture_v, int size, int flags)
 {
+#ifdef XENO_PC
+    struct FontDrawCursor *cursor = movie_font_cursor ? movie_font_cursor :
+        (struct FontDrawCursor *)SCRATCHPAD_BASE;
+#else
     struct FontDrawCursor *cursor = (struct FontDrawCursor *)SCRATCHPAD_BASE;
+#endif
     struct FontSpritePacket *sprite = (struct FontSpritePacket *)(SCRATCHPAD_BASE + 0x100);
     int glyph_width = size >> 8;
     unsigned int glyph_height = size & 0xff;
@@ -992,6 +1003,17 @@ static void xglFontFlushSub(int texture_u, int texture_v, int size, int flags)
     effect_y = cursor->effect_y * 16;
     draw_height = (draw_height * (short)cursor->scale_y) >> 4;
     cursor->x += draw_width / 16;
+#ifdef XENO_PC
+    if (movie_font_cursor) {
+        const unsigned char *image = (attributes & 2) ? FS.state.font_image->kanji_texture_1 :
+            FS.state.font_image->kanji_texture_0;
+
+        pc_movie_sub_glyph(image + 0x20, attributes & 1, texture_u / 16, texture_v / 16,
+                           glyph_width, glyph_height, cursor_x, cursor_y,
+                           draw_width / 16, draw_height / 16, cursor->effect == FONT_EFFECT_OUTLINE);
+        return;
+    }
+#endif
     /* Skip glyphs outside the drawing area when clipping is on. */
     if ((FS.state.flags & FONT_STATE_CLIP) && (left > FONT_CLIP_LIMIT || top > FONT_CLIP_LIMIT)) {
         return;
@@ -1167,7 +1189,8 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
     unsigned char kana[96];
 
 #ifdef XENO_PC
-    text = (unsigned char *)pc_buttons_text((const char *)text);
+    if (!movie_font_cursor)
+        text = (unsigned char *)pc_buttons_text((const char *)text);
 #endif
     while (*text != 0) {
         unsigned char opcode = *text;
@@ -1255,6 +1278,9 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
             break;
         case FONT_OP_EFFECT_MODE: {
             cursor->effect = text[1];
+#ifdef XENO_PC
+            if (!movie_font_cursor)
+#endif
             switch (cursor->effect) {
             case 0:
             case FONT_EFFECT_SHADOW:
@@ -1524,7 +1550,7 @@ static void xglFontFlushCore(struct FontDrawCursor *cursor, unsigned char *text)
                         character = ((high << 8) + low) & 0xffff;
                     }
 #ifdef XENO_PC
-                    {
+                    if (!movie_font_cursor) {
                         /* controller symbols drawn as the chosen layout's buttons */
                         unsigned char rgb[3] = { cursor->red, cursor->green, cursor->blue };
                         int alt = pc_buttons_glyph(character, rgb);
@@ -1913,7 +1939,8 @@ int xglFontGetStringWidth2(const char *text, int delimiter)
 
     state = &FS.state;
 #ifdef XENO_PC
-    text = pc_buttons_text(text);
+    if (!movie_font_measure)
+        text = pc_buttons_text(text);
 #endif
     while (*text != 0 &&
            (high = *text,
@@ -1927,6 +1954,14 @@ int xglFontGetStringWidth2(const char *text, int delimiter)
         if (high < 32) {
             int remaining;
             switch (high) {
+#ifdef XENO_PC
+            case 11:
+                /* the print path clears the style on a reset: so must the
+                 * measure, or the width follows whatever text was measured
+                 * last (the PAUSE text shook from frame to frame) */
+                state->queue_reset_flag = 0;
+                break;
+#endif
             case 21:
                 switch (text[2]) {
                 case 2:
@@ -1991,6 +2026,46 @@ int xglFontGetStringWidth(const char *text)
 {
     return xglFontGetStringWidth2(text, 0);
 }
+
+#ifdef XENO_PC
+/* The movie uses the same prefix, glyph metrics and font image as GS captions.
+ * The loader only permits text bytes after the prefix. Leave the GS queue and
+ * the game's current font settings alone. */
+int pc_font_movie_width(const char *line)
+{
+    FontState saved = FS.state;
+    int width;
+
+    FS.state.proportional_mode = 0;
+    movie_font_measure = 1;
+    width = FS.state.font_image ? xglFontGetStringWidth(line) : 0;
+    movie_font_measure = 0;
+    FS.state = saved;
+    return width;
+}
+
+int pc_font_movie_draw(char *line, int x, int y)
+{
+    FontState saved = FS.state;
+    struct FontDrawCursor cursor = { 0 };
+    int advance = 26;
+
+    if (FS.state.font_image) {
+        FS.state.debug_mode = 0;
+        FS.state.proportional_mode = 0;
+        FS.state.horizontal_shift = 0;
+        cursor.x = cursor.origin_x = x;
+        cursor.y = y;
+        cursor.scale_x = cursor.scale_y = FONT_SCALE_ONE;
+        movie_font_cursor = &cursor;
+        xglFontFlushCore(&cursor, (unsigned char *)line);
+        movie_font_cursor = 0;
+        advance = 2 * FS.state.line_height;
+    }
+    FS.state = saved;
+    return advance;
+}
+#endif
 
 void *xglFontGetLoadAddress(void)
 {

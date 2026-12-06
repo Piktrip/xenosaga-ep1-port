@@ -110,7 +110,7 @@ def main():
     w('  command = gcc -m32 -no-pie -g -o $out $in -lm -lpthread -lSDL2 $ldflags')
     w('  description = LINK $out')
     w('')
-    pcfix_deps = 'pc/tools/pcfix.py pc/tools/asm2c.py pc/tools/ctok.py pc/tools/asmparse.py'
+    pcfix_deps = 'pc/tools/pcfix.py pc/tools/asm2c.py pc/tools/ctok.py pc/tools/asmparse.py pc/tools/lstr.py'
     unit_objs = {}
     all_i = [f'build-pc/obj/{u}/{base}.i' for u in UNITS for _src, base in unit_sources(u)]
     w(f'build build-pc/sigdb.json: sigdb {" ".join(all_i)} | pc/tools/sigscan.py pc/tools/ctok.py')
@@ -156,7 +156,7 @@ def main():
     # VU1 microprograms translated to C ahead of time (pc_vu1.c includes it)
     w('build build-pc/gen/vu1gen: vu1gen_cc pc/src/pc_vu1.c pc/tools/vu1gen_stubs.c build-pc/ovl/ps2_data_full.o')
     w('build build-pc/gen/vu1_aot.inc: vu1gen_run build-pc/gen/vu1gen')
-    for src in sorted(glob.glob('pc/src/*.c')):
+    for src in sorted(glob.glob('pc/src/*.c')):  # includes pc_lang.c (string registry loader)
         base = os.path.splitext(os.path.basename(src))[0]
         o = f'build-pc/pc/{base}.o'
         if base == 'pc_vu1':

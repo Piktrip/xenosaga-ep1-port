@@ -34,6 +34,7 @@
 
 #include "pc_platform.h"
 #include "pc_movie.h"
+#include "pc_movie_subs.h"
 #include "pc_mods.h"
 
 extern int pc_widescreen;               /* pc_gs.c: XENO_PC_WIDESCREEN */
@@ -41,6 +42,7 @@ extern int pc_widescreen;               /* pc_gs.c: XENO_PC_WIDESCREEN */
 #define MOVIE_SLOTS 4
 #define AUDIO_RING (48000 * 4 * 2)      /* 2 s of s16 stereo */
 #define ALIVE_SECONDS 0.15              /* no xglMpeg2Play for this long = paused */
+#define STALL_SECONDS 0.5               /* sound clock stuck this long while playing = run on the wall clock */
 
 static struct {
     int active;
@@ -56,7 +58,7 @@ static struct {
     int slot_index[MOVIE_SLOTS];
     int head, count, next_index, vid_eof;
     /* frame on screen */
-    uint8_t *display;
+    uint8_t *display, *sub_frame;
     int display_index, display_dirty;
     /* audio ring */
     uint8_t *ring;
@@ -64,8 +66,12 @@ static struct {
     uint64_t played;                    /* samples handed to the mixer */
     /* clock */
     double wall_time;
-    struct timespec last_play;
-    int calls;
+    struct timespec last_play, last_mix;
+    int calls, paused;
+    /* sound clock watchdog */
+    uint64_t stall_played;
+    double stall_time;
+    int stalls, gaps;
 } mv = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER, .vfd = -1, .afd = -1 };
 
 static SDL_Texture *mv_tex;
@@ -79,9 +85,10 @@ static double since(const struct timespec *t)
     return (n.tv_sec - t->tv_sec) + (n.tv_nsec - t->tv_nsec) / 1e9;
 }
 
+/* Caller holds mv.lock. */
 static int alive(void)
 {
-    return mv.active && mv.calls > 0 && since(&mv.last_play) < ALIVE_SECONDS;
+    return mv.active && !mv.paused && mv.calls > 0 && since(&mv.last_play) < ALIVE_SECONDS;
 }
 
 /* ---- running ffmpeg / ffprobe ---- */
@@ -220,6 +227,7 @@ static void *video_reader(void *unused)
             pthread_mutex_unlock(&mv.lock);
             break;
         }
+        /* Count complete ffmpeg frames, even if the player later drops one. */
         mv.slot_index[slot] = mv.next_index++;
         mv.count++;
         pthread_cond_broadcast(&mv.cond);
@@ -455,6 +463,22 @@ static void movie_base(const char *name, char *out, size_t size)
     out[n] = 0;
 }
 
+/* One optional movie preview when the title has loaded its font. */
+int pc_movie_test_path(char *path, unsigned int size)
+{
+    static int tried;
+    const char *name = getenv("XENO_PC_MOVIE_TEST");
+    size_t n;
+
+    if (tried || !name || !*name)
+        return 0;
+    tried = 1;
+    n = strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-");
+    if (name[n] || n > 47)
+        return 0;
+    return snprintf(path, size, "data\\movie\\mpeg2\\%s.pss", name) < (int)size;
+}
+
 static int find_replacement(const char *base, char *path, size_t size)
 {
     PcModDir dirs[PC_MOD_DIRS_MAX];
@@ -514,7 +538,11 @@ void pc_movie_close(void)
     }
     free(mv.ring);
     mv.ring = NULL;
+    free(mv.sub_frame);
+    mv.sub_frame = NULL;
     pthread_mutex_unlock(&mv.lock);
+    if (mv.stalls)
+        pc_log("movie: the wall clock stood in for the sound for %d game frames", mv.stalls);
     pc_log("movie: closed after %d frames", mv.display_index + 1);
     {
         extern unsigned int pc_movies_closed;
@@ -526,11 +554,12 @@ void pc_movie_close(void)
 int pc_movie_open(const char *name, unsigned int lbn, int size)
 {
     char base[64], input[1024], vrate[32];
-    int vp[2], ap[2] = { -1, -1 }, i;
+    int vp[2], ap[2] = { -1, -1 }, i, subs;
     pid_t pid;
 
     pc_movie_close();
     movie_base(name, base, sizeof(base));
+    subs = pc_movie_subs_start(strcasestr(name, ".ipu") ? NULL : base);
     pss.fd = -1;
     {   /* Event Theatre: notes the pre-rendered scenes seen in this playthrough,
          * and skips the movies inside an in-game theatre scene */
@@ -547,16 +576,20 @@ int pc_movie_open(const char *name, unsigned int lbn, int size)
         return -1;
     }
     if (!find_replacement(base, input, sizeof(input))) {
-        const char *iso = pc_iso_path();
+        const char *loose = lbn && size > 0 ? pc_cdvd_loose_path(lbn) : NULL;
+        const char *iso = loose ? loose : pc_iso_path();
 
         if (!iso || !lbn || size <= 0) {
             pc_log("movie: %s: no file in mods/*/movies and not on the disc image; skipped", name);
             return -1;
         }
-        snprintf(input, sizeof(input), "subfile,,start,%llu,end,%llu,,:%s", (unsigned long long)lbn * 2048,
-                 (unsigned long long)lbn * 2048 + (unsigned int)size, iso);
-        pss.start = (uint64_t)lbn * 2048;
+        pss.start = loose ? 0 : (uint64_t)lbn * 2048;
         pss.end = pss.start + (unsigned int)size;
+        if (loose)
+            snprintf(input, sizeof(input), "%s", loose);
+        else
+            snprintf(input, sizeof(input), "subfile,,start,%llu,end,%llu,,:%s",
+                     (unsigned long long)pss.start, (unsigned long long)pss.end, iso);
         /* PS2 sound demuxed by hand only for MPEG program streams (PSS),
          * not for the silent IPU logo streams */
         if (!strcasestr(name, ".ipu"))
@@ -589,6 +622,10 @@ int pc_movie_open(const char *name, unsigned int lbn, int size)
         argv[n++] = "-v"; argv[n++] = "error";
         argv[n++] = "-i"; argv[n++] = input;
         argv[n++] = "-map"; argv[n++] = "0:v:0";
+        if (subs) {
+            /* Do not let ffmpeg duplicate or drop frames to fit a clock. */
+            argv[n++] = "-fps_mode"; argv[n++] = "passthrough";
+        }
         argv[n++] = "-f"; argv[n++] = "rawvideo";
         argv[n++] = "-pix_fmt"; argv[n++] = "rgba";
         argv[n++] = "pipe:1";
@@ -613,22 +650,28 @@ int pc_movie_open(const char *name, unsigned int lbn, int size)
         mv.slot[i] = malloc((size_t)mv.width * mv.height * 4);
     free(mv.display);
     mv.display = calloc((size_t)mv.width * mv.height, 4);
+    mv.sub_frame = subs ? malloc((size_t)mv.width * mv.height * 4) : NULL;
     mv.ring = malloc(AUDIO_RING);
     mv.head = mv.count = mv.next_index = mv.vid_eof = 0;
     mv.ring_read = mv.ring_fill = mv.aud_eof = 0;
     mv.played = 0;
     mv.wall_time = 0;
-    mv.calls = 0;
+    mv.calls = mv.paused = 0;
+    mv.stall_played = 0;
+    mv.stall_time = 0;
+    mv.stalls = mv.gaps = 0;
+    clock_gettime(CLOCK_MONOTONIC, &mv.last_mix);
     mv.display_index = -1;
     mv.display_dirty = 0;
+    mv.has_audio |= mv.pss_audio;
+    pthread_mutex_lock(&mv.lock);
     mv.active = 1;
+    pthread_mutex_unlock(&mv.lock);
     pthread_create(&mv.vthread, NULL, video_reader, NULL);
-    if (mv.has_audio)
-        pthread_create(&mv.athread, NULL, audio_reader, NULL);
-    else if (mv.pss_audio) {
-        mv.has_audio = 1;
+    if (mv.pss_audio)
         pthread_create(&mv.athread, NULL, pss_audio_reader, NULL);
-    }
+    else if (mv.has_audio)
+        pthread_create(&mv.athread, NULL, audio_reader, NULL);
     if (pc_trace || getenv("XENO_PC_MOVIE_LOG"))
         pc_log("movie: input %s", input);
     pc_log("movie: %s from %s: %dx%d, %.3f fps, aspect %.3f, %s", base,
@@ -665,26 +708,64 @@ static void write_shot(void)
 int pc_movie_play(int *frame)
 {
     double t;
-    int target, done;
+    int target, done, sub_index = -1;
 
-    if (!mv.active)
+    pthread_mutex_lock(&mv.lock);
+    if (!mv.active) {
+        pthread_mutex_unlock(&mv.lock);
         return 1;
+    }
     if (mv.calls > 0) {
         double dt = since(&mv.last_play);
 
-        if (dt < ALIVE_SECONDS)
+        if (dt < ALIVE_SECONDS) {
             mv.wall_time += dt;
+            /* The clock is the sound the mixer has taken. If that stops while
+             * the game keeps playing (mixer not called, or ffmpeg holding the
+             * sound back behind a full video pipe), the frames would wait for
+             * it forever: let the wall clock carry the movie on, dropping as
+             * much queued sound so it stays in step. */
+            if (mv.has_audio && !mv.paused) {
+                if (mv.played != mv.stall_played) {
+                    mv.stall_played = mv.played;
+                    mv.stall_time = 0;
+                } else if ((mv.stall_time += dt) > (mv.played ? STALL_SECONDS : 4 * STALL_SECONDS)) {
+                    uint64_t n = (uint64_t)(dt * 48000);
+                    int drop = (int)(n < (uint64_t)(mv.ring_fill / 4) ? n : (uint64_t)(mv.ring_fill / 4));
+
+                    if (mv.stalls++ == 0)
+                        pc_log("movie: sound clock stuck at frame %d for %.2f s (ring %d bytes, %d frames queued, "
+                               "video %s, sound %s, mixer last called %.2f s ago); running on the wall clock",
+                               mv.display_index, mv.stall_time, mv.ring_fill, mv.count, mv.vid_eof ? "ended" : "open",
+                               mv.aud_eof ? "ended" : "open", since(&mv.last_mix));
+                    mv.ring_read = (mv.ring_read + drop * 4) % AUDIO_RING;
+                    mv.ring_fill -= drop * 4;
+                    mv.played += n;
+                    mv.stall_played = mv.played;
+                    pthread_cond_broadcast(&mv.cond);
+                }
+            }
+        } else if (!mv.paused && mv.gaps++ < 5) {
+            pc_log("movie: no frame asked for %.2f s at frame %d", dt, mv.display_index);
+        }
     }
     clock_gettime(CLOCK_MONOTONIC, &mv.last_play);
     mv.calls++;
-    pthread_mutex_lock(&mv.lock);
     t = mv.has_audio ? mv.played / 48000.0 : mv.wall_time;
     target = (int)(t * mv.fps);
     while (mv.count > 0 && mv.slot_index[mv.head] <= target) {
         if (mv.count == 1 || mv.slot_index[(mv.head + 1) % MOVIE_SLOTS] > target) {
-            memcpy(mv.display, mv.slot[mv.head], (size_t)mv.width * mv.height * 4);
-            mv.display_index = mv.slot_index[mv.head];
-            mv.display_dirty = 1;
+            if (mv.sub_frame) {
+                uint8_t *free_slot = mv.sub_frame;
+
+                mv.sub_frame = mv.slot[mv.head];
+                mv.slot[mv.head] = free_slot;
+                sub_index = mv.slot_index[mv.head];
+            } else {
+                memcpy(mv.display, mv.slot[mv.head], (size_t)mv.width * mv.height * 4);
+                mv.display_index = mv.slot_index[mv.head];
+                mv.display_dirty = 1;
+            }
         }
         mv.head = (mv.head + 1) % MOVIE_SLOTS;
         mv.count--;
@@ -692,6 +773,19 @@ int pc_movie_play(int *frame)
     }
     done = mv.vid_eof && mv.count == 0 && (!mv.has_audio || (mv.aud_eof && mv.ring_fill == 0));
     pthread_mutex_unlock(&mv.lock);
+    if (sub_index >= 0) {
+        uint8_t *old;
+
+        /* Blur and draw before publishing, without blocking the audio mix. */
+        pc_movie_subs_draw(sub_index, mv.sub_frame, mv.width, mv.height);
+        pthread_mutex_lock(&mv.lock);
+        old = mv.display;
+        mv.display = mv.sub_frame;
+        mv.sub_frame = old;
+        mv.display_index = sub_index;
+        mv.display_dirty = 1;
+        pthread_mutex_unlock(&mv.lock);
+    }
     if (frame)
         *frame = target;
     if (mv.calls % 90 == 0)
@@ -699,14 +793,28 @@ int pc_movie_play(int *frame)
     return done;
 }
 
+void pc_movie_pause(int paused)
+{
+    pthread_mutex_lock(&mv.lock);
+    if (mv.active && mv.sub_frame) {
+        mv.paused = paused;
+        if (!paused)
+            clock_gettime(CLOCK_MONOTONIC, &mv.last_play);
+    }
+    pthread_mutex_unlock(&mv.lock);
+}
+
 /* IOP thread (pc_spu2.c): adds up to n stereo frames of movie sound to out. */
 void pc_movie_mix(int16_t *out, int n)
 {
     int i, avail, take;
 
-    if (!mv.active || !mv.has_audio || !alive())
-        return;
     pthread_mutex_lock(&mv.lock);
+    clock_gettime(CLOCK_MONOTONIC, &mv.last_mix);
+    if (!alive() || !mv.has_audio) {
+        pthread_mutex_unlock(&mv.lock);
+        return;
+    }
     avail = mv.ring_fill / 4;
     take = n < avail ? n : avail;
     for (i = 0; i < take; i++) {
@@ -736,15 +844,19 @@ void pc_movie_mix(int16_t *out, int n)
 int pc_movie_present(SDL_Renderer *ren)
 {
     int ow, oh, w, h;
+    double aspect;
     SDL_Rect dst;
     extern int pc_theatre_ui_present(SDL_Renderer *ren);
 
     if (pc_theatre_ui_present(ren))         /* the Event Theatre screen */
         return 1;
 
-    if (!alive())
-        return 0;
     pthread_mutex_lock(&mv.lock);
+    if (!alive()) {
+        pthread_mutex_unlock(&mv.lock);
+        return 0;
+    }
+    aspect = mv.aspect;
     if (!mv_tex || mv_tex_w != mv.width || mv_tex_h != mv.height) {
         if (mv_tex)
             SDL_DestroyTexture(mv_tex);
@@ -766,10 +878,10 @@ int pc_movie_present(SDL_Renderer *ren)
     if (ow <= 0 || oh <= 0)
         SDL_GetRendererOutputSize(ren, &ow, &oh);
     w = ow;
-    h = (int)(ow / mv.aspect + 0.5);
+    h = (int)(ow / aspect + 0.5);
     if (h > oh) {
         h = oh;
-        w = (int)(oh * mv.aspect + 0.5);
+        w = (int)(oh * aspect + 0.5);
     }
     dst.x = (ow - w) / 2;
     dst.y = (oh - h) / 2;
@@ -789,10 +901,8 @@ int pc_movie_take(void (*upload)(const uint8_t *rgba, int w, int h), double *asp
 
     if (pc_theatre_ui_take(upload, aspect)) /* the Event Theatre screen */
         return 1;
-    if (!alive())
-        return 0;
     pthread_mutex_lock(&mv.lock);
-    if (mv.display_index < 0 || !mv.display) {
+    if (!alive() || mv.display_index < 0 || !mv.display) {
         pthread_mutex_unlock(&mv.lock);
         return 0;
     }

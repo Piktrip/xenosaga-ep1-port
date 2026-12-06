@@ -9,6 +9,7 @@ struct SDL_Renderer;
 int pc_movie_open(const char *name, unsigned int lbn, int size);   /* EE: xglMpeg2Open */
 int pc_movie_play(int *frame);                                     /* EE: xglMpeg2Play, 1 = finished */
 void pc_movie_close(void);                                         /* EE: xglMpeg2Close */
+void pc_movie_pause(int paused);                                   /* EE: story pause menu */
 void pc_movie_mix(int16_t *out, int n);                            /* IOP: add movie sound to the mix */
 int pc_movie_present(struct SDL_Renderer *ren);                    /* window: 1 = drew the movie */
 int pc_movie_take(void (*upload)(const uint8_t *, int, int), double *aspect);   /* window, GL: 1 = a movie plays */

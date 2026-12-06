@@ -273,6 +273,7 @@ extern void pc_theatre_ui_close(void);
 extern int pc_theatre_ui_selected(void);
 extern int pc_theatre_ui_frame(unsigned int pressed, unsigned int repeat, unsigned int held);
 extern int GameTheatreMovie(const char *name, int captions, void *arena);
+extern int pc_movie_test_path(char *path, unsigned int size);
 extern unsigned char SaveData[];
 
 static int theatreOpen;
@@ -354,6 +355,14 @@ int Title(void)
         xglSleep();
     } while (0 != xglCdSync() || MC_STATUS_BUSY == portStatus[0] || MC_STATUS_ERROR == portStatus[0] ||
              MC_STATUS_BUSY == portStatus[1] || MC_STATUS_ERROR == portStatus[1]);
+#ifdef XENO_PC
+    {
+        char path[80];
+
+        if (pc_movie_test_path(path, sizeof(path)))
+            GameTheatreMovie(path, 0, (void *)THEATRE_MOVIE_ARENA);
+    }
+#endif
     if (mcResult[0] > 0 || mcResult[1] > 0 || mcResult[2] > 0)
         flag = TITLE_CHOICE_CONTINUE;
     else

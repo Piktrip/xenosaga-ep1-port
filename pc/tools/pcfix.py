@@ -25,6 +25,8 @@ that cannot be expressed with a define:
      order, and so is every call to it in the TU: the k-th float argument
      goes to the k-th float parameter, the k-th integer one to the k-th
      integer parameter, extra arguments last (--sigdb, from sigscan.py).
+  6. Register file-scope char arrays and hoist proven pointer-context game
+     strings into writable buffers for language packs (pc/tools/lstr.py).
 """
 import json
 import os
@@ -35,6 +37,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from ctok import tokenize, untokenize, match_paren, Tok   # noqa: E402
 from asmparse import find_asm                             # noqa: E402
 from asm2c import translate, AsmTranslateError            # noqa: E402
+from lstr import rewrite as rewrite_language_strings      # noqa: E402
 
 _MARKER_RE = re.compile(r'^#\s*(\d+)\s+"([^"]*)"')
 
@@ -719,6 +722,7 @@ def main():
     report['quadword_rewrites'] = quads
     report['renamed'] = renamed
     report['ee_va_start'] = va_fixed
+    toks, report['lstr_registry'], report['lstr_skipped'] = rewrite_language_strings(toks, origin)
     with open(out_path, 'w') as fh:
         fh.write(untokenize(toks, trailing))
     if rep_path:

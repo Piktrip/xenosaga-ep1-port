@@ -12,6 +12,11 @@
 #include "main/xgl_dma.h"
 #include "main/xgl_sound.h"
 
+#ifdef XENO_PC
+#include "pc_movie_font.h"
+extern void pc_movie_pause(int paused);
+#endif
+
 #define MOVIE_FLAG_SKIP_ALL 0x10000000
 #define PAD_BUTTON_SKIP PAD_TRIANGLE
 #define PAD_BUTTON_REPLAY PAD_CIRCLE
@@ -84,6 +89,16 @@ static void caption_convert(char *text);
 const char movieCaptionControl[] =
     /* Text: {effect 3}{style 3}{line height 13}{char width 8}{spacing 0,0} */
     "\015\003\031\003\025\002\001\015\025\002\002\010\025\003\003\000\000";
+
+#ifdef XENO_PC
+int pc_movie_caption_prefix(char *dst)
+{
+    int n = sizeof(movieCaptionControl) - 1;
+
+    memcpy(dst, movieCaptionControl, n);
+    return n;
+}
+#endif
 
 const char movieSeekErrorText[] =
     /* JP: ○ Button: Replay △ Button: Skip
@@ -389,6 +404,9 @@ void GameMpeg2Play(char *name, int mode)
                             break;
                         }
                         /* Pause screen: SKIP skips the movie, START resumes it. */
+#ifdef XENO_PC
+                        pc_movie_pause(1);
+#endif
                         xglSoundEffectNormalDirect(MOVIE_SE_PAUSE);
                         sRender.scene_disabled = 1;
                         xglRenderCopyDisp2Draw();
@@ -421,6 +439,9 @@ finish_movie_pause:
                             GameLoopState.input_delay = MOVIE_INPUT_DELAY_AFTER_SKIP;
                             break;
                         }
+#ifdef XENO_PC
+                        pc_movie_pause(0);
+#endif
                         xglSoundStreamMute();
                     }
                     xglSleep();

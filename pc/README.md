@@ -63,6 +63,10 @@ Runtime environment variables:
 | `XENO_PC_GL_SCALE=<n>` | with `gl`: internal resolution n x 512x448 (`auto`, the default: the desktop height / 448, at most 3; 1 headless) |
 | `XENO_PC_MODS_DIR=<dir>` | the mods folder (default `mods`): replacement and converted movies and music, see "Mods folder" |
 | `XENO_PC_ORIGINAL=0` | ignore `mods/Original` (the launcher's conversions): the disc's own movies and streams play |
+| `XENO_PC_LANG=<code>` | language label for the startup log (for example `de`) |
+| `XENO_PC_LANG_DIR=<dir>` | applied pack's loose archive files, relative to the archive root |
+| `XENO_PC_LANG_PACK=<dir>` | language pack directory containing `strings.json` and/or `movies.json` |
+| `XENO_PC_LANG_LOG=1` | log replacement archive files, unapplied program strings, and loaded and shown movie subtitle cues |
 
 ## Run
 
@@ -175,6 +179,77 @@ HD textures are separate (`XENO_PC_TEXTURE_DIR`); the launcher points it at
 `<mods>/Replacements/textures` (or the older `<mods>/textures` when only that
 one has files).
 
+## Language packs
+
+The trilogy launcher applies an `a2t-langpack` to the player's own disc and
+passes the two language folders to the game. A different pack needs no rebuild.
+
+**No game data:** a pack holds only the translation and instructions for
+changing the original files (BPS patches, `strings.json`, `movies.json`);
+every byte of the game comes from the player's own disc. Nothing in this
+repository or in a pack is taken from the game, and the files made from a
+pack stay on the player's machine: share the pack, never those files.
+
+For a manual launch, run the following command after applying a pack.
+
+```bash
+env XENO_ISO="/path/to/disc.iso" XENO_PC_LANG=de \
+    XENO_PC_LANG_DIR="/path/to/applied/data" XENO_PC_LANG_PACK="/path/to/pack" \
+    ./build-pc/xenosaga
+```
+
+`XENO_PC_LANG_DIR` contains archive paths such as `scene/ST0010.evt`,
+`umn/0040.uml`, and `font0.tex`. With `a2t pack-apply --out`, point it
+at the output's `data/` subdirectory. The PC port patches its copy of the
+archive directories on both DVD layers. Loose replacements that fit use the
+original sectors, and larger ones use virtual sectors past the end of the
+image. It never writes to the ISO or loads patched PS2 executables, overlays,
+or packed archive entries.
+
+`strings.json` supplies text for menus, items and battles. The loader
+checks the source key, byte offset, original CRC and available space before
+writing. Missing or oversized translations leave the original text in place.
+The loader runs before overlay data is snapshotted, so an overlay reload
+does not undo a translation. Both language folders are optional and can be
+used independently.
+
+`movies.json` covers the English subtitles burned into full-screen movies
+with a blurred, darkened patch and translated game-font text. It works in
+the story and Event Theatre, not for in-scene texture movies. A missing
+file or movie entry leaves that movie unchanged.
+
+```json
+{
+  "format": "a2t-movie-subs",
+  "version": 1,
+  "fps": "30000/1001",
+  "movies": {
+    "1003B2": [
+      {"start": 60, "end": 481, "box": [118, 338, 394, 396],
+       "data": "707223336366656e", "text": "prüfen"}
+    ]
+  }
+}
+```
+
+Keys are uppercase movie basenames without path or extension. `start` is
+the first ffmpeg output frame showing the cue, counted from zero with no
+frame duplication, and `end` is exclusive. `box` is the English text
+rectangle with a 4-pixel margin, in 512x448 video pixels. Right and bottom
+are exclusive. `data` is hex-encoded game text without a terminator. Use
+ASCII, font escapes such as `#23` (ä) and `#3c` (ü), or EUC-JP glyph pairs.
+Use byte `0a` between rows. `text` is optional human-readable UTF-8.
+
+The port uses the box's vertical extent, recenters it horizontally and
+widens it to fit the longest measured row plus 16 reference pixels, at most
+the picture width. It blurs only that box, darkens it by 45%, and centers the
+outlined text in it. Invalid cues are skipped. The overlay follows the
+video's size and aspect in both renderers, including the GS pause-screen
+copy. Replacement movies can be any resolution, but must keep the original
+frame sequence and normalized subtitle position for the same cues to line
+up. A cropped, reframed, or edited replacement may need its own timings or
+boxes. `XENO_PC_LANG_LOG=1` logs the valid cue count and each cue when shown.
+
 ## Movies
 
 The game's full-screen movies (`\DATA\MOVIE\MPEG2\<NAME>.PSS` on the
@@ -207,7 +282,13 @@ layers) and as loose files, takes the PS2 ADPCM sound out of each program
 stream (ffmpeg reads it as `ads` once separated), and writes `<NAME>.mp4`
 tagged 4:3, so the game plays them instead of the PSS files.
 `XENO_PC_MOVIE_LOG=1` logs the ffmpeg input; with `XENO_PC_SHOT_DIR` set,
-every 90th movie frame is also dumped at full size (`movie_NNNNN.ppm`).
+the movie is also dumped periodically at full size, with any language-pack
+subtitles (`movie_NNNNN.ppm`, named by decoded frame index).
+
+For a direct preview, set `XENO_PC_MOVIE_TEST=1003B2` (or another basename)
+to play that movie once at startup after the boot logos, using the Event
+Theatre playback path. START or SELECT ends the preview and goes to the title.
+The usual disc, movie replacement and language pack settings apply.
 
 ### 16:9 HD movies
 
@@ -411,6 +492,15 @@ Per game TU (`pc/configure.py` writes the ninja rules):
      (`vfprintf`, `_impure_ptr`) are renamed; a TU that declares a
      soft-double routine returning `unsigned long long` (raw IEEE bits; the
      same ABI as `double` on the EE, not on i386) calls `NAME__u64`;
+   - narrow character strings in `src/` with at least two consecutive ASCII
+     letters get language registry records when their storage is known
+     (`pc/tools/lstr.py`). Named file-scope character arrays and provable
+     file-scope array elements keep their initializer and layout. Literals
+     that decay to pointers move to a separate writable buffer section, with
+     space rounded up to eight bytes plus eight more. The rewriter leaves `sizeof`, asm,
+     attributes, block-scope character arrays, and unproven contexts alone.
+     The `pc_lstr` records survive the unit link and overlay rename;
+     `pc_lang.c` reads them between the linker's start and stop symbols.
    - **every R5900/VU0 inline-asm statement (1,025 after macro expansion,
      338 distinct templates, 0 left untranslated) is replaced by C**
      (`pc/tools/asm2c.py`) operating on the emulated EE state in
@@ -451,6 +541,19 @@ address, units reaching each other by absolute address):
   `func_00A103C8` from srs.c) get logging stubs.
 
 `build-pc/ovl/link_glue.json` lists all of them.
+
+To verify language support without PS2 ELFs, build `game-objs` and check the
+registry reports against a pack. Coverage by key does not prove a runtime
+match. The optional source fingerprints flag likely byte mismatches.
+
+```bash
+python3 pc/configure.py
+ninja -f build-pc/build.ninja game-objs
+python3 pc/tools/lstr_coverage.py /path/to/pack/strings.json --fingerprints
+python3 pc/tests/lang_rewrite.py
+python3 pc/tests/lang_strings.py
+python3 pc/tests/lang_disc.py /path/to/disc.iso /path/to/applied/data
+```
 
 ### Absolute PS2 addresses
 
@@ -673,6 +776,7 @@ Compiling the generated file takes about five minutes.
 | `src/main/sef.c`, `src/main/menu_item.c`, `src/ov01/m_mv.c` | hard-coded PS2 data addresses (`sefAtanTbl`, menu label strings, `sRender`) |
 | `src/main/xgl_camera.c` | widescreen: 4/3 wider camera frustum when `XENO_PC_WIDESCREEN=1` (not a fix) |
 | `src/main/xgl_1.c` | full-screen movies go to `pc_movie.c`; `xglMpeg2Open` relied on the movie name still in `$a1`; `UNCACHED()` is the identity |
+| `src/main/game_movie.c`, `src/main/xgl_font.c`, `src/ov02/title.c` | full-screen language-pack movie subtitles use the game caption font, pause with the story movie, and have a title-screen preview hook |
 | `src/main/ssd_1.c` | `SsdSpuDmaCompleted` yields (its callers spin while the RPC server thread clears the flag) |
 | `src/main/jnt.c`, `act_2.c`, `near_dir.c`, `msg_init.c` | callbacks called only if their address is in the PS2 code range: `PC_IS_CODE_ADDRESS` (joint production, actor sequences, draw hooks, message handlers) |
 | `src/main/jni.c`, `init_map_door.c`, `enemy_1.c`, `xgl_sound.c`, `src/ov01/snd.c`, `src/ov01/battle_init.c` | calls with fewer arguments than the callee takes, which on the PS2 got the caller's leftover argument registers: the value the register held is passed (checked against the PS2 disassembly) |
